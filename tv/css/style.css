@@ -193,7 +193,7 @@ section > .brand { position: absolute; left: 96px; top: 56px; }
 #player-error.show { display: block; }
 
 #live-banner {
-    position: absolute; left: 96px; right: 96px; bottom: 60px; height: 170px; z-index: 3;
+    position: absolute; left: 96px; right: 96px; bottom: 60px; min-height: 170px; box-sizing: border-box; z-index: 3;
     background: rgba(12,12,18,.9); border-radius: 18px; padding: 25px 36px; display: flex; align-items: center;
 }
 #live-logo { width: 200px; height: 112px; background: #1d1d26 center/contain no-repeat; border-radius: 10px; margin-right: 36px; }
@@ -227,3 +227,32 @@ section > .brand { position: absolute; left: 96px; top: 56px; }
     background: rgba(20,20,28,.95); border: 2px solid #3a3a48; padding: 22px 40px; border-radius: 14px;
     font-size: 28px; max-width: 1400px; text-align: center;
 }
+
+/* ---------- FILME (detalhes) ---------- */
+#movie-bg { position: absolute; inset: 0; background: center/cover no-repeat; opacity: .45; }
+#movie-shade { position: absolute; inset: 0; background: linear-gradient(90deg, #0a0a0f 30%, rgba(10,10,15,.75) 55%, rgba(10,10,15,.2)), linear-gradient(0deg, #0a0a0f 5%, rgba(10,10,15,0) 45%); }
+#movie-poster { position: absolute; left: 96px; top: 150px; width: 420px; height: 630px; border-radius: 18px; background: #1d1d26 center/cover no-repeat; box-shadow: 0 20px 60px rgba(0,0,0,.6); }
+#movie-noimg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 30px; font-size: 34px; color: #8d8d99; }
+#movie-info { position: absolute; left: 590px; top: 150px; width: 1200px; }
+#movie-title { font-size: 68px; line-height: 1.1; margin: 0 0 18px; max-height: 154px; overflow: hidden; }
+#movie-meta, #series-meta { font-size: 28px; color: #b9b4ff; margin-bottom: 26px; }
+#movie-plot { font-size: 28px; line-height: 1.5; color: #dcdce4; max-height: 210px; overflow: hidden; margin: 0 0 22px; }
+#movie-credits { font-size: 24px; line-height: 1.5; color: #9a9aa8; white-space: pre-line; max-height: 72px; overflow: hidden; margin-bottom: 30px; }
+#movie-progbar { width: 520px; height: 6px; background: #2a2a36; border-radius: 3px; margin-bottom: 24px; }
+#movie-prog { height: 100%; background: #7c6cff; border-radius: 3px; }
+#movie-actions .btn { margin-right: 20px; }
+#movie-loading { margin-top: 30px; }
+#series-meta { margin: -6px 0 16px; }
+#series-cast { font-size: 22px; color: #9a9aa8; margin-top: 10px; max-width: 1300px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#series-head { top: 50px; }
+/* nota na capa */
+.poster-cell .pc-rate { position: absolute; right: 10px; top: 10px; padding: 4px 10px; border-radius: 8px; background: rgba(0,0,0,.7); font-size: 20px; font-weight: 700; color: #ffd166; }
+/* programação do canal */
+#live-epg { margin-top: 12px; font-size: 24px; color: #d4d4dc; max-width: 1150px; }
+#live-epg .epg-now, #live-epg .epg-next { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#live-epg .epg-next { color: #9a9aa8; margin-top: 6px; }
+#live-epg .epg-tag { display: inline-block; font-size: 16px; font-weight: 800; letter-spacing: 1px; padding: 3px 8px; border-radius: 6px; background: #7c6cff; color: #fff; margin-right: 6px; vertical-align: 3px; }
+#live-epg .epg-tag.dim { background: #33333f; }
+#live-epg .epg-time { color: #b9b4ff; font-weight: 700; }
+#live-epg .epg-bar { width: 520px; height: 5px; background: #33333f; border-radius: 3px; margin: 8px 0 2px; }
+#live-epg .epg-bar div { height: 100%; background: #7c6cff; border-radius: 3px; }

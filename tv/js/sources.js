@@ -5,11 +5,109 @@
  *   cat  = { id, name, items: [item] | null (ainda não carregado) }
  *   item = { id, name, logo, type: 'live'|'movie'|'series', ... }
  *   source.loadCategory(sectionName, cat, cb)
- *   source.loadSeries(item, cb)  -> { name, cover, plot, seasons: [{ name, episodes: [ep] }] }
+ *   source.loadSeries(item, cb)  -> { name, cover, plot, backdrop, year, genre, rating, cast, seasons: [{ name, episodes: [ep] }] }
+ *   source.loadMovie(item, cb)   -> { name, plot, poster, backdrop, year, genre, duration, rating, director, cast }
+ *   source.loadEpg(channel, cb)  -> [{ title, desc, start, end }] (agora e depois)
  *   source.urlFor(itemOrEpisode) -> URL de reprodução
  */
 
 var ALL_ID = '__all';
+
+// Base64 (UTF-8) usado no EPG do Xtream
+function b64utf8(str) {
+    if (!str) { return ''; }
+    try { return decodeURIComponent(escape(window.atob(str))); } catch (e) { return String(str); }
+}
+
+// Primeiro valor não vazio
+function pick() {
+    for (var i = 0; i < arguments.length; i++) {
+        var v = arguments[i];
+        if (v !== undefined && v !== null && String(v).trim() !== '' && String(v) !== '0') { return v; }
+    }
+    return '';
+}
+
+function firstOf(v) { return Object.prototype.toString.call(v) === '[object Array]' ? (v[0] || '') : (v || ''); }
+
+function yearOf(d) { var m = /(19|20)\d\d/.exec(String(d || '')); return m ? m[0] : ''; }
+
+function fmtDuration(info) {
+    var secs = Number(info.duration_secs || 0);
+    if (!secs && info.duration) {
+        var p = String(info.duration).split(':');
+        if (p.length === 3) { secs = (+p[0]) * 3600 + (+p[1]) * 60 + (+p[2]); }
+        else if (/^\d+$/.test(info.duration)) { secs = Number(info.duration) * 60; }
+    }
+    if (!secs && info.episode_run_time) { secs = Number(info.episode_run_time) * 60; }
+    if (!secs) { return ''; }
+    var h = Math.floor(secs / 3600), m = Math.round((secs % 3600) / 60);
+    return h ? h + 'h ' + (m < 10 ? '0' : '') + m + 'min' : m + 'min';
+}
+
+function fmtRating(r) {
+    var n = parseFloat(r);
+    if (!n || isNaN(n)) { return ''; }
+    if (n > 10) { n = n / 10; }
+    return n.toFixed(1).replace('.', ',');
+}
+
+// Dados de filme/série vindos do provedor, no mesmo formato para as telas
+function normInfo(info, fallback) {
+    info = info || {}; fallback = fallback || {};
+    return {
+        name: pick(info.name, info.o_name, fallback.name),
+        plot: pick(info.plot, info.description, fallback.plot),
+        poster: pick(info.movie_image, info.cover_big, info.cover, fallback.logo),
+        backdrop: pick(firstOf(info.backdrop_path), info.backdrop, info.cover_big, info.movie_image, info.cover, fallback.logo),
+        year: yearOf(pick(info.releasedate, info.release_date, info.releaseDate, info.year)),
+        genre: String(pick(info.genre, '')).replace(/\s*\/\s*/g, ', '),
+        duration: fmtDuration(info),
+        rating: fmtRating(pick(info.rating, info.rating_5based && info.rating_5based * 2, fallback.rating)),
+        director: pick(info.director, ''),
+        cast: pick(info.cast, info.actors, '')
+    };
+}
+
+// Muitas listas M3U de provedores usam o formato Xtream nos links: aproveita a API deles para capas e sinopses
+function xtreamFromUrl(url) {
+    var m = /^(https?:\/\/[^\/]+)\/(live|movie|series)\/([^\/]+)\/([^\/]+)\/(\d+)(?:\.(\w+))?/i.exec(url || '');
+    if (!m) { return null; }
+    return { host: m[1], kind: m[2].toLowerCase(), username: decodeURIComponent(m[3]), password: decodeURIComponent(m[4]), id: m[5], ext: m[6] };
+}
+
+function xtreamFromGetPhp(url) {
+    var m = /^(https?:\/\/[^\/?#]+)(?:\/[^?#]*)?\/get\.php\?(.*)$/i.exec(url || '');
+    if (!m) { return null; }
+    var q = {}, parts = m[2].split('&');
+    for (var i = 0; i < parts.length; i++) {
+        var kv = parts[i].split('=');
+        try { q[decodeURIComponent(kv[0])] = decodeURIComponent(kv.slice(1).join('=').replace(/\+/g, ' ')); } catch (e) {}
+    }
+    return q.username && q.password ? { host: m[1], username: q.username, password: q.password } : null;
+}
+
+function xtreamApi(host, user, pass, action, extra, cb) {
+    var url = String(host).replace(/\/+$/, '') + '/player_api.php?username=' + encodeURIComponent(user) +
+              '&password=' + encodeURIComponent(pass);
+    if (action) { url += '&action=' + action; }
+    if (extra) { url += extra; }
+    http('GET', url, { json: true, timeout: 60000 }, cb);
+}
+
+// EPG curto (agora / depois) de um canal Xtream
+function xtreamEpg(host, user, pass, streamId, cb) {
+    xtreamApi(host, user, pass, 'get_short_epg', '&stream_id=' + encodeURIComponent(streamId) + '&limit=3', function (err, data) {
+        if (err || !data || !data.epg_listings) { return cb(err || new Error('sem EPG')); }
+        var now = Date.now() / 1000;
+        var list = data.epg_listings.map(function (e) {
+            var st = Number(e.start_timestamp) || Date.parse(String(e.start).replace(' ', 'T')) / 1000;
+            var en = Number(e.stop_timestamp) || Date.parse(String(e.end || e.stop).replace(' ', 'T')) / 1000;
+            return { title: b64utf8(e.title), desc: b64utf8(e.description), start: st, end: en };
+        }).filter(function (e) { return e.title && e.end > now; });
+        cb(null, list.slice(0, 2));
+    });
+}
 
 // ======================================================================= M3U
 function M3USource(pl) {
@@ -121,10 +219,29 @@ M3USource.prototype.loadSeries = function (item, cb) {
             var eps = item._seasons[sn].slice().sort(function (a, b) { return a.number - b.number; });
             return { name: 'Temporada ' + sn, episodes: eps };
         });
-    cb(null, { name: item.name, cover: item.logo, plot: '', seasons: seasons });
+    var meta = normInfo(null, item);
+    meta.cover = meta.poster;
+    meta.seasons = seasons;
+    cb(null, meta);
 };
 
 M3USource.prototype.urlFor = function (it) { return it.url; };
+
+M3USource.prototype.loadMovie = function (item, cb) {
+    if (item._info) { return cb(null, item._info); }
+    var x = xtreamFromUrl(item.url), base = normInfo(null, item);
+    if (!x || x.kind !== 'movie') { return cb(null, base); }
+    xtreamApi(x.host, x.username, x.password, 'get_vod_info', '&vod_id=' + x.id, function (err, data) {
+        item._info = (!err && data && data.info) ? normInfo(data.info, item) : base;
+        cb(null, item._info);
+    });
+};
+
+M3USource.prototype.loadEpg = function (ch, cb) {
+    var x = xtreamFromUrl(ch.url);
+    if (!x || x.kind !== 'live') { return cb(null, []); }
+    xtreamEpg(x.host, x.username, x.password, x.id, cb);
+};
 
 // ======================================================================= Xtream Codes
 function XtreamSource(pl) {
@@ -137,11 +254,7 @@ function XtreamSource(pl) {
 }
 
 XtreamSource.prototype.api = function (action, extra, cb) {
-    var url = this.host + '/player_api.php?username=' + encodeURIComponent(this.user) +
-              '&password=' + encodeURIComponent(this.pass);
-    if (action) { url += '&action=' + action; }
-    if (extra) { url += extra; }
-    http('GET', url, { json: true, timeout: 60000 }, cb);
+    xtreamApi(this.host, this.user, this.pass, action, extra, cb);
 };
 
 XtreamSource.prototype.load = function (cb) {
@@ -182,11 +295,11 @@ XtreamSource.prototype.loadCategory = function (section, cat, cb) {
                 return { id: 'l' + s.stream_id, sid: s.stream_id, name: s.name, logo: s.stream_icon, type: 'live', num: s.num };
             }
             if (section === 'movies') {
-                return { id: 'v' + s.stream_id, sid: s.stream_id, name: s.name, logo: s.stream_icon, type: 'movie',
-                         ext: s.container_extension || 'mp4', rating: s.rating };
+                return { id: 'v' + s.stream_id, sid: s.stream_id, name: s.name, logo: s.stream_icon || s.cover, type: 'movie',
+                         ext: s.container_extension || 'mp4', rating: s.rating, year: yearOf(s.year || s.releasedate) };
             }
             return { id: 's' + s.series_id, sid: s.series_id, name: s.name, logo: s.cover, type: 'series',
-                     plot: s.plot, rating: s.rating };
+                     plot: s.plot, rating: s.rating, _raw: s };
         });
         cb(null, cat.items);
     });
@@ -206,14 +319,33 @@ XtreamSource.prototype.loadSeries = function (item, cb) {
                     return {
                         id: 'e' + e.id, sid: e.id, ext: e.container_extension || 'mp4',
                         title: e.title, season: Number(sn), number: Number(e.episode_num) || 0,
-                        thumb: ei.movie_image || info.cover, plot: ei.plot || '',
-                        duration: ei.duration || ''
+                        thumb: ei.movie_image || ei.cover_big || info.cover, plot: ei.plot || ei.description || '',
+                        duration: fmtDuration(ei), rating: fmtRating(ei.rating)
                     };
                 }).sort(function (a, b) { return a.number - b.number; })
             };
         });
-        cb(null, { name: info.name || item.name, cover: info.cover || item.logo, plot: info.plot || item.plot || '', seasons: seasons });
+        var meta = normInfo(info, item._raw ? normInfo(item._raw, item) : item);
+        meta.cover = meta.poster;
+        meta.seasons = seasons;
+        cb(null, meta);
     });
+};
+
+XtreamSource.prototype.loadMovie = function (item, cb) {
+    if (item._info) { return cb(null, item._info); }
+    this.api('get_vod_info', '&vod_id=' + encodeURIComponent(item.sid), function (err, data) {
+        if (err || !data || !data.info || Object.prototype.toString.call(data.info) === '[object Array]') {
+            return cb(null, normInfo(null, item));   // sem detalhes: mostra o básico
+        }
+        if (data.movie_data && data.movie_data.container_extension) { item.ext = data.movie_data.container_extension; }
+        item._info = normInfo(data.info, item);
+        cb(null, item._info);
+    });
+};
+
+XtreamSource.prototype.loadEpg = function (ch, cb) {
+    xtreamEpg(this.host, this.user, this.pass, ch.sid, cb);
 };
 
 XtreamSource.prototype.urlFor = function (it) {
@@ -228,5 +360,12 @@ XtreamSource.prototype.urlFor = function (it) {
 };
 
 function createSource(pl) {
-    return pl.kind === 'xtream' ? new XtreamSource(pl) : new M3USource(pl);
+    if (pl.kind === 'xtream') { return new XtreamSource(pl); }
+    var x = xtreamFromGetPhp(pl.url);
+    if (x) {
+        var src = new XtreamSource({ host: x.host, username: x.username, password: x.password });
+        src.fallback = function () { return new M3USource(pl); };   // se a API não responder, lê a lista normalmente
+        return src;
+    }
+    return new M3USource(pl);
 }

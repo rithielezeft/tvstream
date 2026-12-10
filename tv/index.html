@@ -99,13 +99,35 @@
         </div>
     </section>
 
+    <!-- DETALHE DO FILME -->
+    <section id="movie" class="screen">
+        <div id="movie-bg"></div>
+        <div id="movie-shade"></div>
+        <div id="movie-poster"><div id="movie-noimg"></div></div>
+        <div id="movie-info">
+            <h1 id="movie-title"></h1>
+            <div id="movie-meta"></div>
+            <p id="movie-plot"></p>
+            <div id="movie-credits"></div>
+            <div id="movie-progbar" class="hidden"><div id="movie-prog"></div></div>
+            <div id="movie-actions">
+                <div class="btn" id="movie-play" data-act="play">▶  Assistir</div>
+                <div class="btn hidden" id="movie-restart" data-act="restart">Do início</div>
+                <div class="btn" data-act="back">Voltar</div>
+            </div>
+            <div id="movie-loading" class="hidden"><div class="spinner inline"></div></div>
+        </div>
+    </section>
+
     <!-- DETALHE DA SÉRIE -->
     <section id="series" class="screen">
         <div id="series-bg"></div>
         <div id="series-shade"></div>
         <div id="series-head">
             <h1 id="series-title"></h1>
+            <div id="series-meta"></div>
             <p id="series-plot"></p>
+            <div id="series-cast"></div>
         </div>
         <div id="seasons"></div>
         <div id="episodes"></div>
@@ -124,6 +146,7 @@
                 <div id="live-num"></div>
                 <div id="live-name"></div>
                 <div id="live-cat"></div>
+                <div id="live-epg"></div>
             </div>
         </div>
 

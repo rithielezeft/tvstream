@@ -113,7 +113,11 @@
         Store.set('last_playlist', pl.id);
         Splash.show('Carregando "' + pl.name + '"…');
         source = createSource(pl);
-        source.load(function (err) {
+        source.load(function done(err) {
+            if (err && source.fallback) {
+                source = source.fallback();
+                return source.load(done);
+            }
             if (err) {
                 Activation.plError = err.message;
                 return Splash.show(err.message, function () { openPlaylist(pl); });
@@ -265,13 +269,16 @@
                 cols: 6, rows: 2, cellW: 216, cellH: 410, cellClass: 'poster-cell', empty: 'Nada nesta categoria.',
                 render: function (c, it) {
                     if (!c._built) {
-                        c.innerHTML = '<div class="pc-img"><div class="pc-noimg"></div><div class="pc-prog"></div></div><div class="pc-title"></div>';
+                        c.innerHTML = '<div class="pc-img"><div class="pc-noimg"></div><div class="pc-rate"></div><div class="pc-prog"></div></div><div class="pc-title"></div>';
                         c._built = true;
                     }
                     var img = c.childNodes[0];
                     setBg(img, it.logo);
                     img.childNodes[0].textContent = it.logo ? '' : it.name;
-                    img.childNodes[1].style.width = it.type === 'movie' ? Resume.pct(it.id) + '%' : '0';
+                    var rate = fmtRating(it.rating);
+                    img.childNodes[1].textContent = rate ? '★ ' + rate : '';
+                    img.childNodes[1].style.display = rate ? '' : 'none';
+                    img.childNodes[2].style.width = it.type === 'movie' ? Resume.pct(it.id) + '%' : '0';
                     c.childNodes[1].textContent = it.name;
                 }
             });
@@ -415,7 +422,7 @@
             if (it.type === 'live') {
                 Player.playLive(list.items, list.index, this.cats.current().name);
             } else if (it.type === 'movie') {
-                Player.playVod(it, { title: it.name, back: 'browse' });
+                MovieScreen.open(it);
             } else {
                 SeriesScreen.open(it);
             }
@@ -468,6 +475,94 @@
         }
     };
 
+    function hhmm(ts) {
+        var d = new Date(ts * 1000);
+        return (d.getHours() < 10 ? '0' : '') + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes();
+    }
+
+    // Linha "2023 · Ação, Drama · 2h 05min · ★ 7,4"
+    function metaLine(d, extra) {
+        var parts = [];
+        if (d.year) { parts.push(d.year); }
+        if (d.genre) { parts.push(d.genre); }
+        if (d.duration) { parts.push(d.duration); }
+        if (extra) { parts.push(extra); }
+        if (d.rating) { parts.push('★ ' + d.rating); }
+        return parts.join('  ·  ');
+    }
+
+    // ================================================================== Filme (detalhes)
+    var MovieScreen = {
+        item: null, info: null, index: 0, seq: 0,
+
+        open: function (item) {
+            var self = this, seq = ++this.seq;
+            this.item = item;
+            this.info = null;
+            this.index = 0;
+            App.show('movie');
+            this.fill(normInfo(null, item));
+            $('movie-loading').className = '';
+            source.loadMovie(item, function (err, info) {
+                if (seq !== self.seq) { return; }
+                $('movie-loading').className = 'hidden';
+                self.info = info || normInfo(null, item);
+                self.fill(self.info);
+            });
+        },
+
+        fill: function (d) {
+            $('movie-title').textContent = d.name || this.item.name;
+            $('movie-meta').textContent = metaLine(d);
+            $('movie-plot').textContent = d.plot || '';
+            var credits = [];
+            if (d.director) { credits.push('Direção: ' + d.director); }
+            if (d.cast) { credits.push('Elenco: ' + d.cast); }
+            $('movie-credits').textContent = credits.join('\n');
+            setBg($('movie-poster'), d.poster || this.item.logo);
+            $('movie-poster').className = (d.poster || this.item.logo) ? '' : 'noimg';
+            $('movie-noimg').textContent = (d.poster || this.item.logo) ? '' : (d.name || this.item.name);
+            setBg($('movie-bg'), d.backdrop || d.poster || this.item.logo);
+            this.renderButtons();
+        },
+
+        renderButtons: function () {
+            var r = Resume.get(this.item.id);
+            $('movie-play').textContent = r ? '▶  Continuar de ' + fmtTime(r.t) : '▶  Assistir';
+            $('movie-restart').className = 'btn' + (r ? '' : ' hidden');
+            $('movie-prog').style.width = Resume.pct(this.item.id) + '%';
+            $('movie-progbar').className = r ? '' : 'hidden';
+            var n = visibleButtons($('movie-actions')).length;
+            if (this.index >= n) { this.index = n - 1; }
+            var btns = visibleButtons($('movie-actions'));
+            for (var i = 0; i < btns.length; i++) { btns[i].className = 'btn' + (i === this.index ? ' focused' : ''); }
+        },
+
+        resume: function () {
+            App.show('movie');
+            this.renderButtons();
+        },
+
+        play: function (fromStart) {
+            if (fromStart) { Resume.set(this.item.id, 0, 0); }
+            var d = this.info || {};
+            Player.playVod(this.item, { title: d.name || this.item.name, subtitle: metaLine(d), back: 'movie' });
+        },
+
+        onKey: function (code) {
+            var n = visibleButtons($('movie-actions')).length;
+            if (code === KEY.LEFT && this.index > 0) { this.index--; }
+            else if (code === KEY.RIGHT && this.index < n - 1) { this.index++; }
+            else if (code === KEY.ENTER) {
+                var act = visibleButtons($('movie-actions'))[this.index].getAttribute('data-act');
+                if (act === 'back') { Browse.resume(); } else { this.play(act === 'restart'); }
+                return;
+            } else if (code === KEY.PLAY || code === KEY.PLAYPAUSE) { this.play(false); return; }
+            else if (isBack(code)) { Browse.resume(); return; }
+            this.renderButtons();
+        }
+    };
+
     // ================================================================== Série
     var SeriesScreen = {
         data: null, item: null,
@@ -491,7 +586,7 @@
                     setBg(c.childNodes[0], ep.thumb);
                     c.childNodes[0].childNodes[0].style.width = Resume.pct(ep.id) + '%';
                     c.childNodes[1].childNodes[0].textContent = 'E' + ep.number + ' · ' + (ep.title || '');
-                    c.childNodes[1].childNodes[1].textContent = ep.plot || ep.duration || '';
+                    c.childNodes[1].childNodes[1].textContent = (ep.duration ? ep.duration + (ep.plot ? ' · ' : '') : '') + (ep.plot || '');
                 }
             });
             this.inited = true;
@@ -505,6 +600,8 @@
             App.show('series');
             $('series-title').textContent = item.name;
             $('series-plot').textContent = item.plot || '';
+            $('series-meta').textContent = item.rating ? '★ ' + fmtRating(item.rating) : '';
+            $('series-cast').textContent = '';
             setBg($('series-bg'), item.logo);
             this.seasons.setItems([], 0, ' ');
             this.episodes.setItems([], 0, ' ');
@@ -516,7 +613,9 @@
                 self.data = data;
                 $('series-title').textContent = data.name;
                 $('series-plot').textContent = data.plot;
-                if (data.cover) { setBg($('series-bg'), data.cover); }
+                $('series-meta').textContent = metaLine(data, data.seasons.length + (data.seasons.length === 1 ? ' temporada' : ' temporadas'));
+                $('series-cast').textContent = data.cast ? 'Elenco: ' + data.cast : '';
+                if (data.backdrop || data.cover) { setBg($('series-bg'), data.backdrop || data.cover); }
 
                 // abre na temporada/episódio onde parou
                 var last = Store.get('series_pos_' + (playlist ? playlist.id : '') + '_' + item.id, null);
@@ -605,6 +704,34 @@
             });
         },
 
+        // ---------- Programação (EPG) ----------
+        epgCache: {},
+        showEpg: function (ch) {
+            var self = this, box = $('live-epg');
+            var c = this.epgCache[ch.id], now = Date.now() / 1000;
+            function render(list) {
+                if (self.item !== ch) { return; }
+                if (!list || !list.length) { box.innerHTML = ''; return; }
+                var html = '', cur = list[0];
+                var pct = cur.end > cur.start ? Math.max(0, Math.min(100, (now - cur.start) / (cur.end - cur.start) * 100)) : 0;
+                html += '<div class="epg-now"><span class="epg-tag">AGORA</span> <span class="epg-time">' + hhmm(cur.start) + '–' + hhmm(cur.end) +
+                        '</span> ' + escapeHtml(cur.title) + '</div><div class="epg-bar"><div style="width:' + pct.toFixed(0) + '%"></div></div>';
+                if (list[1]) {
+                    html += '<div class="epg-next"><span class="epg-tag dim">DEPOIS</span> <span class="epg-time">' + hhmm(list[1].start) + '</span> ' +
+                            escapeHtml(list[1].title) + '</div>';
+                }
+                box.innerHTML = html;
+            }
+            box.innerHTML = '';
+            if (c && c.until > now) { return render(c.list); }
+            if (!source.loadEpg) { return; }
+            source.loadEpg(ch, function (err, list) {
+                list = err ? [] : (list || []);
+                self.epgCache[ch.id] = { list: list, until: now + (list.length ? Math.max(60, Math.min(600, list[0].end - now)) : 300) };
+                render(list);
+            });
+        },
+
         // ---------- Ao vivo ----------
         playLive: function (items, index, catName) {
             this.mode = 'live';
@@ -636,6 +763,7 @@
             $('live-name').textContent = ch.name;
             $('live-cat').textContent = this.liveCat;
             setBg($('live-logo'), ch.logo);
+            this.showEpg(ch);
             $('live-banner').className = '';
             clearTimeout(this.bannerTimer);
             this.bannerTimer = setTimeout(function () { $('live-banner').className = 'hidden'; }, 5000);
@@ -717,6 +845,8 @@
                 Browse.resume();
             } else if (this.opts && this.opts.back === 'series') {
                 SeriesScreen.resume();
+            } else if (this.opts && this.opts.back === 'movie') {
+                MovieScreen.resume();
             } else {
                 Browse.resume();
             }
@@ -939,7 +1069,7 @@
     // ================================================================== App
     var SCREENS = {
         splash: Splash, activation: Activation, pick: Pick,
-        browse: Browse, series: SeriesScreen, player: Player
+        browse: Browse, movie: MovieScreen, series: SeriesScreen, player: Player
     };
 
     var App = {
@@ -998,5 +1128,5 @@
     };
 
     // exposto só para testes automatizados no navegador
-    window.__app = { App: App, Browse: Browse, Player: Player, SeriesScreen: SeriesScreen };
+    window.__app = { App: App, Browse: Browse, Player: Player, SeriesScreen: SeriesScreen, MovieScreen: MovieScreen };
 })();

@@ -12,6 +12,15 @@ Player para TV Samsung (Tizen) + site tv.zeferius.com.br + recarga de ZF com Inf
 
 Backend: Supabase, projeto **apptv** (`weefutaeycaisplowyzt`).
 
+## O que o app puxa do provedor
+
+- **Menus:** as categorias do provedor (TV ao Vivo, Filmes, Séries).
+- **Filmes:** capa, fundo, sinopse, ano, gênero, duração, nota, direção e elenco, com os botões Assistir / Continuar / Do início.
+- **Séries:** capa, fundo, sinopse, gênero, nota, elenco, temporadas e episódios com miniatura e duração.
+- **Canais:** logo e programação (agora / depois, com barra de progresso).
+- Lista M3U de provedor (link `get.php?username=…&password=…`) é aberta pela API do próprio provedor: carrega mais rápido e vem com tudo acima. Se a API não responder, a lista é lida normalmente.
+- Lista M3U comum: capa e logo pelo `tvg-logo`; sinopse e programação quando os links seguem o padrão `/movie/usuário/senha/ID`.
+
 ## ZF (moeda virtual)
 
 - **1 ZF = 1 ano** de assinatura para 1 TV.
