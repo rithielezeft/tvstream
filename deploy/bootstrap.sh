@@ -5,6 +5,19 @@
 # Nao apaga nada: se a pasta ja tiver outros arquivos, usa a subpasta tvstream/.
 set -euo pipefail
 
+diag() {
+  echo
+  echo "=================== DIAGNOSTICO (me mande esta parte) ==================="
+  echo "-- servico:";  systemctl status tvzeferius --no-pager 2>&1 | head -12 || true
+  echo "-- logs:";     journalctl -u tvzeferius -n 25 --no-pager 2>&1 || true
+  echo "-- portas:";   sudo ss -ltnp 2>/dev/null | grep -E ':(80|443|7878|7879) ' || true
+  echo "-- local:";    curl -sS --max-time 5 http://127.0.0.1:${PORT:-7878}/api/health 2>&1 || true
+  echo "-- nginx:";    (sudo nginx -t 2>&1 | tail -2) || echo "nginx nao instalado"
+  echo "-- dns:";      getent ahostsv4 tv.zeferius.com.br | head -1 || echo "sem DNS"
+  echo "========================================================================="
+}
+trap 'diag' ERR
+
 REPO="https://github.com/rithielezeft/tvstream.git"
 BASE="$HOME/websites/tvzeferius.com.br"
 
@@ -22,12 +35,9 @@ echo "Sistema em: $DIR"
 
 if ss -ltn 2>/dev/null | awk '{print $4}' | grep -Eq '[:.]7878$' && ! systemctl is-active --quiet tvzeferius; then
   echo ">> Porta 7878 ocupada por outro programa; usando 7879."
-  PORT=7879 bash deploy/install.sh
-else
-  bash deploy/install.sh
+  export PORT=7879
 fi
+bash deploy/install.sh
 
-echo
-echo "== Proxies/tuneis rodando nesta Raspberry =="
-systemctl list-units --type=service --state=running --no-legend 2>/dev/null \
-  | grep -Ei "nginx|caddy|apache|cloudflared|traefik|docker" || echo "(nenhum encontrado)"
+# Publica o dominio no nginx com HTTPS (so o site tv.zeferius.com.br)
+bash deploy/https.sh
