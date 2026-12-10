@@ -124,10 +124,42 @@ var ERRORS = {
     invalid_years: 'Quantidade de anos inválida.',
     invalid_amount: 'Quantidade inválida.',
     insufficient_or_not_found: 'Saldo insuficiente para remover ou revenda não encontrada.',
+    invalid_qty: 'Quantidade de ZF inválida.',
+    price_not_set: 'O preço ainda não foi definido pelo administrador.',
+    payment_not_configured: 'Pagamento online ainda não configurado. Fale com o suporte.',
+    payment_provider_error: 'Não foi possível abrir o pagamento agora. Tente novamente.',
+    server_not_configured: 'Pagamento online indisponível no momento.',
+    check_failed: 'Não foi possível confirmar o pagamento agora. Se pagou, ele será confirmado em instantes.',
+    already_paid: 'Este pedido já foi pago.',
+    amount_mismatch: 'O valor pago não confere com o pedido. Fale com o suporte.',
     'Invalid login credentials': 'E-mail ou senha incorretos.',
     'Email not confirmed': 'Confirme seu e-mail pelo link que enviamos antes de entrar.',
     'User already registered': 'Este e-mail já está cadastrado.'
 };
+// Pagamento InfinitePay (servidor da Raspberry)
+async function apiPost(path, body) {
+    var r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    var j = null; try { j = await r.json(); } catch (e) {}
+    if (!r.ok || !j || j.ok === false) { throw new Error((j && j.error) || 'payment_provider_error'); }
+    return j;
+}
+async function goCheckout(paymentId) {
+    var j = await apiPost('/api/checkout', { id: paymentId });
+    location.href = j.url;
+}
+// Ao voltar do checkout a InfinitePay acrescenta order_nsu, transaction_nsu e slug na URL
+async function confirmReturn() {
+    var q = new URLSearchParams(location.search);
+    if (!q.get('order_nsu') || !q.get('transaction_nsu')) { return null; }
+    var res = null;
+    try { res = await apiPost('/api/confirm', { order_nsu: q.get('order_nsu'), transaction_nsu: q.get('transaction_nsu'), slug: q.get('slug') || q.get('invoice_slug') }); }
+    catch (e) { res = { ok: false, error: e.message }; }
+    ['order_nsu', 'transaction_nsu', 'slug', 'invoice_slug', 'capture_method', 'receipt_url'].forEach(function (k) { q.delete(k); });
+    history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : ''));
+    return res;
+}
+function money(v) { return 'R$ ' + Number(v).toFixed(2).replace('.', ','); }
+
 function errMsg(e) { var k = (e && e.message) || e; return ERRORS[k] || k || 'Erro inesperado.'; }
 function flash(el, msg, ok) {
     el.innerHTML = msg ? '<div class="alert ' + (ok ? 'ok' : 'err') + '">' + esc(msg) + '</div>' : '';

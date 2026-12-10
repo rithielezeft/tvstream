@@ -395,8 +395,7 @@
             $('acc-status').textContent = statusLabel(a);
             $('acc-exp').textContent = fmtDate(a.expires_at);
             $('acc-pl').textContent = playlist ? playlist.name : '—';
-            $('acc-help').textContent = 'Gerencie suas playlists em ' + siteUrl() + ' usando o MAC e a chave.' +
-                ' Suporte WhatsApp: ' + CONFIG.SUPPORT_WHATSAPP;
+            $('acc-help').textContent = 'Gerencie suas playlists em ' + siteUrl() + ' usando o MAC e a chave.';
             var sw = $('account').querySelector('[data-act="switch"]');
             sw.className = 'btn' + ((a.playlists || []).length > 1 ? '' : ' hidden');
             this.accIndex = 0;

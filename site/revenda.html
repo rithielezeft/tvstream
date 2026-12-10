@@ -8,7 +8,7 @@
 </head>
 <body>
 <header class="top"><div class="wrap">
-    <a class="brand" href="index.html">Stream<span>TV</span></a>
+    <a class="brand" href="index.html">Zeferius<span>TV</span></a>
     <nav><a href="index.html">Site</a><a href="revenda.html" class="on">Revendedor</a>
         <a href="#" id="b-logout" class="hidden">Sair</a></nav>
 </div></header>
@@ -86,8 +86,12 @@
 
         <section class="card">
             <h2>Comprar ZF</h2>
-            <p class="muted">Valor por ZF: <b id="credit-price">a definir</b>. A compra online (InfinitePay) será liberada em breve.
-               Por enquanto, fale com o administrador<span class="support"></span>.</p>
+            <p class="muted">Valor por ZF: <b id="credit-price">a definir</b>. Pague com Pix ou cartão; os ZF entram no saldo assim que o pagamento é aprovado.</p>
+            <form id="f-buy" class="row" style="align-items:flex-end">
+                <div><label>Quantidade de ZF</label><input id="buy-qty" type="number" min="1" max="1000" value="10" required></div>
+                <div class="shrink"><button type="submit" id="buy-btn">Comprar <span id="buy-total"></span></button></div>
+            </form>
+            <div id="buy-msg"></div>
         </section>
 
         <section class="card">
@@ -100,7 +104,7 @@
     </div>
 </main>
 
-<footer><div class="wrap">Zeferius TV é um reprodutor de mídia. Revendedores vendem apenas a assinatura do aplicativo, nunca conteúdo.</div></footer>
+<footer><div class="wrap">Zeferius TV é um reprodutor de mídia. Revendedores vendem apenas a assinatura do aplicativo, nunca conteúdo. Suporte WhatsApp: <a href="https://wa.me/5532999103556" style="color:inherit">+55 32 99910-3556</a></div></footer>
 
 <script src="assets/api.js"></script>
 <script>
@@ -112,8 +116,11 @@ async function start() {
     try {
         var s = await SB.rpc('public_settings');
         if (s.support) { $$('.support').forEach(function (e) { e.textContent = ': ' + s.support; }); }
-        if (Number(s.credit_price) > 0) { $('#credit-price').textContent = 'R$ ' + Number(s.credit_price).toFixed(2).replace('.', ','); }
+        window.SETTINGS = s;
+        if (Number(s.credit_price) > 0) { $('#credit-price').textContent = money(s.credit_price); }
+        updateBuyTotal();
     } catch (e) {}
+    var paid = await confirmReturn();
 
     if (!SB.loadSession()) { return show('auth'); }
     $('#b-logout').classList.remove('hidden');
@@ -124,6 +131,12 @@ async function start() {
     if (!me || me.role === 'pending') { return show('pending'); }
     show('panel');
     await refreshAll();
+    if (paid) {
+        if (paid.ok) { flash($('#buy-msg'), paid.already ? 'Pagamento já confirmado.' : 'Pagamento aprovado! ' + paid.zf + ' ZF adicionados ao seu saldo.', true); }
+        else if (paid.error === 'not_paid') { flash($('#buy-msg'), 'Pagamento ainda não aprovado. Assim que for, os ZF entram automaticamente.', true); }
+        else { flash($('#buy-msg'), errMsg(paid.error)); }
+        $('#buy-msg').scrollIntoView({ block: 'center' });
+    }
 }
 
 async function refreshAll() {
@@ -188,6 +201,20 @@ $('#b-forgot').addEventListener('click', async function (e) {
 $('#b-logout').addEventListener('click', function (e) { e.preventDefault(); SB.signOut(); location.reload(); });
 
 // ---------- Ativação ----------
+function updateBuyTotal() {
+    var p = Number((window.SETTINGS || {}).credit_price || 0), q = Number($('#buy-qty').value || 0);
+    $('#buy-total').textContent = p > 0 && q > 0 ? '(' + money(p * q) + ')' : '';
+}
+$('#buy-qty').addEventListener('input', updateBuyTotal);
+$('#f-buy').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var btn = $('#buy-btn'); btn.disabled = true;
+    try {
+        var r = await SB.call('reseller_payment_create', { p_qty: Number($('#buy-qty').value) });
+        await goCheckout(r.id);
+    } catch (err) { flash($('#buy-msg'), errMsg(err)); btn.disabled = false; }
+});
+
 $('#f-lookup').addEventListener('submit', async function (e) {
     e.preventDefault();
     flash($('#act-msg'), '');

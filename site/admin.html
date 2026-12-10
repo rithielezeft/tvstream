@@ -9,7 +9,7 @@
 </head>
 <body>
 <header class="top"><div class="wrap">
-    <a class="brand" href="admin.html">Stream<span>TV</span> <span class="muted small" style="color:var(--muted)">admin</span></a>
+    <a class="brand" href="admin.html">Zeferius<span>TV</span> <span class="muted small" style="color:var(--muted)">admin</span></a>
     <nav><a href="index.html">Site</a><a href="#" id="b-logout" class="hidden">Sair</a></nav>
 </div></header>
 
@@ -78,6 +78,10 @@
                 <thead><tr><th>Data</th><th>Revenda</th><th>Movimento</th><th>ZF</th><th>MAC</th><th>Observação</th></tr></thead>
                 <tbody id="ledger"></tbody>
             </table></div></div>
+            <div class="card"><h2>Pagamentos online (InfinitePay)</h2><div class="table-wrap"><table>
+                <thead><tr><th>Data</th><th>Tipo</th><th>Quem</th><th>Valor</th><th>Situação</th><th>Transação</th></tr></thead>
+                <tbody id="payments"></tbody>
+            </table></div></div>
         </div>
 
         <!-- CONFIGURAÇÕES -->
@@ -90,6 +94,7 @@
                         <div><label>Preço da assinatura anual (R$)</label><input id="s-price" type="number" min="0" step="0.01" required></div>
                         <div><label>Preço do ZF para revendas (R$)</label><input id="s-credit" type="number" min="0" step="0.01" required></div>
                     </div>
+                    <label>InfiniteTag da InfinitePay (recebe os pagamentos de ZF e assinaturas)</label><input id="s-ip" placeholder="sua_infinitetag (sem o $)" maxlength="60">
                     <label>Endereço do site (aparece na TV)</label><input id="s-site" placeholder="seusite.com.br" maxlength="100">
                     <label>Contato de suporte (aparece na TV e no site)</label><input id="s-support" placeholder="WhatsApp (11) 99999-9999" maxlength="100">
                     <div style="margin-top:18px"><button type="submit">Salvar</button></div>
@@ -199,9 +204,11 @@ async function loadResellers() {
         var r = roles[p.role];
         var acts = '';
         if (p.role === 'pending') { acts += '<button class="small ok" data-act="approve" data-id="' + p.id + '">Aprovar</button> '; }
+        if (p.role === 'reseller' || p.role === 'admin') {
+            acts += '<button class="small ok" data-act="credits" data-id="' + p.id + '">ZF ±</button> ';
+        }
         if (p.role === 'reseller') {
-            acts += '<button class="small ok" data-act="credits" data-id="' + p.id + '">ZF ±</button> ' +
-                    '<button class="small danger" data-act="suspend" data-id="' + p.id + '">Suspender</button>';
+            acts += '<button class="small danger" data-act="suspend" data-id="' + p.id + '">Suspender</button>';
         }
         return '<tr><td>' + esc(p.name || '—') + '</td><td>' + esc(p.email) + '</td><td>' + esc(p.phone || '') + '</td><td><span class="badge ' + r[1] + '">' + r[0] +
             '</span></td><td><b>' + p.credits + '</b></td><td>' + fmtDate(p.created_at) + '</td><td style="white-space:nowrap">' + acts + '</td></tr>';
@@ -239,20 +246,29 @@ async function loadLedger() {
             (kinds[t.kind] || t.kind) + '</td><td>' + (t.amount > 0 ? '+' : '') + t.amount + '</td><td class="mono">' + esc(t.mac || '') +
             '</td><td>' + esc(t.note || '') + '</td></tr>';
     }).join('') || '<tr><td colspan="6" class="muted">Sem movimentações.</td></tr>';
+
+    var pays = await SB.select('payments',
+        'select=created_at,kind,credits,amount,status,external_id,mac,reseller:profiles!payments_reseller_id_fkey(email,name)&order=created_at.desc&limit=200');
+    var st = { pending: 'Aguardando', paid: 'Pago', failed: 'Falhou', refunded: 'Estornado' };
+    $('#payments').innerHTML = pays.map(function (p) {
+        var who = p.kind === 'credits' ? (p.reseller ? (p.reseller.name || p.reseller.email) : '—') : (p.mac || '—');
+        return '<tr><td>' + fmtDateTime(p.created_at) + '</td><td>' + (p.kind === 'credits' ? p.credits + ' ZF' : 'Assinatura anual (cliente)') +
+            '</td><td>' + esc(who) + '</td><td>' + money(p.amount) + '</td><td>' + (st[p.status] || p.status) + '</td><td class="mono small">' + esc(p.external_id || '') + '</td></tr>';
+    }).join('') || '<tr><td colspan="6" class="muted">Nenhum pagamento.</td></tr>';
 }
 
 // ---------- Configurações ----------
 async function loadSettings() {
     var s = (await SB.select('settings', 'select=*&id=eq.1'))[0];
     $('#s-trial').value = s.trial_days; $('#s-price').value = s.annual_price; $('#s-credit').value = s.credit_price;
-    $('#s-site').value = s.site_url; $('#s-support').value = s.support_contact;
+    $('#s-site').value = s.site_url; $('#s-support').value = s.support_contact; $('#s-ip').value = s.infinitepay_handle || '';
 }
 $('#f-settings').addEventListener('submit', async function (e) {
     e.preventDefault();
     try {
         await SB.update('settings', 'id=eq.1', {
             trial_days: Number($('#s-trial').value), annual_price: Number($('#s-price').value), credit_price: Number($('#s-credit').value),
-            site_url: $('#s-site').value.trim(), support_contact: $('#s-support').value.trim(), updated_at: new Date().toISOString()
+            site_url: $('#s-site').value.trim(), support_contact: $('#s-support').value.trim(), infinitepay_handle: $('#s-ip').value.trim().replace(/^\$/, ''), updated_at: new Date().toISOString()
         });
         flash($('#s-msg'), 'Configurações salvas.', true);
     } catch (err) { flash($('#s-msg'), errMsg(err)); }

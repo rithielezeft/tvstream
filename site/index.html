@@ -9,7 +9,7 @@
 </head>
 <body>
 <header class="top"><div class="wrap">
-    <a class="brand" href="index.html">Stream<span>TV</span></a>
+    <a class="brand" href="index.html">Zeferius<span>TV</span></a>
     <nav><a href="#enviar" class="on">Enviar playlist</a><a href="revenda.html">Revendedor</a></nav>
 </div></header>
 
@@ -55,6 +55,11 @@
                 <div class="alert err" id="renew-text"></div>
                 <p class="muted small" id="renew-how"></p>
             </div>
+            <div id="pay-box" class="hidden" style="margin-top:16px">
+                <button id="b-pay">Assinar 1 ano</button>
+                <span class="muted small" style="margin-left:10px">Pix ou cartão · libera a TV na hora</span>
+                <div id="pay-msg"></div>
+            </div>
         </section>
 
         <section class="card">
@@ -91,7 +96,7 @@
     <section class="card" id="precos">
         <h2>Assinatura</h2>
         <p class="muted">Cada TV tem <b><span class="trial-days">15</span> dias de teste grátis</b>. Depois disso, a assinatura anual
-           do player custa <b id="price">—</b> por TV. Ative com o seu revendedor ou, em breve, direto por aqui.</p>
+           do player custa <b id="price">—</b> por TV. Assine direto por aqui (Pix ou cartão) ou com o seu revendedor.</p>
         <p class="muted small">A assinatura é do aplicativo (o player). Ela não inclui nenhuma lista, canal ou conteúdo.</p>
     </section>
 </main>
@@ -126,9 +131,13 @@ async function refreshDevice() {
     if (expired) {
         $('#renew-text').textContent = d.status === 'blocked' ? 'Esta TV está bloqueada.' :
             'O período desta TV terminou. As playlists ficam salvas, mas a TV só volta a reproduzir depois da renovação.';
-        $('#renew-how').textContent = 'Renove a assinatura anual com o seu revendedor informando o MAC ' + d.mac + '.' +
+        $('#renew-how').textContent = 'Assine abaixo ou renove com o seu revendedor informando o MAC ' + d.mac + '.' +
             (window.SETTINGS && SETTINGS.support ? ' Suporte: ' + SETTINGS.support : '');
     }
+
+    var price = Number((window.SETTINGS || {}).annual_price || 0);
+    $('#pay-box').classList.toggle('hidden', !(price > 0 && d.status !== 'blocked'));
+    $('#b-pay').textContent = (d.status === 'active' ? 'Renovar por mais 1 ano — ' : 'Assinar 1 ano — ') + money(price);
 
     var box = $('#pl-list');
     if (!d.playlists.length) {
@@ -199,9 +208,25 @@ $('#pl-list').addEventListener('click', async function (e) {
     catch (err) { alert(errMsg(err)); }
 });
 
+$('#b-pay').addEventListener('click', async function () {
+    var b = this; b.disabled = true;
+    try {
+        var r = await SB.call('web_payment_create', { p_mac: dev.mac, p_key: dev.key });
+        await goCheckout(r.id);
+    } catch (err) { flash($('#pay-msg'), errMsg(err)); b.disabled = false; }
+});
+
 // Preenche MAC pela URL (?mac=...) e mantém a sessão da aba
-(function init() {
-    loadSettings();
+(async function init() {
+    await loadSettings();
+    var paid = await confirmReturn();
+    if (paid) {
+        var m = paid.ok ? 'Pagamento aprovado! Assinatura ativa até ' + fmtDate(paid.subscription_ends_at) + '. A TV libera em instantes.'
+              : paid.error === 'not_paid' ? 'Pagamento ainda não aprovado. Assim que for, a TV é liberada automaticamente.' : errMsg(paid.error);
+        var div = document.createElement('div'); div.className = 'alert ' + (paid.ok || paid.error === 'not_paid' ? 'ok' : 'err');
+        div.textContent = m; div.style.marginTop = '20px';
+        document.querySelector('main').insertBefore(div, document.querySelector('main').firstChild);
+    }
     var q = new URLSearchParams(location.search);
     if (q.get('mac')) { $('#mac').value = q.get('mac'); }
     try {
