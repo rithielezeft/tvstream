@@ -10,7 +10,7 @@
 <body>
 <header class="top"><div class="wrap">
     <a class="brand" href="admin.html">Zeferius<span>TV</span> <span class="muted small" style="color:var(--muted)">admin</span></a>
-    <nav><a href="index.html">Site</a><a href="#" id="b-logout" class="hidden">Sair</a></nav>
+    <nav><a href="index.html">Site</a><a href="revenda.html?painel=revenda">Painel de revenda</a><a href="#" id="b-logout" class="hidden">Sair</a></nav>
 </div></header>
 
 <main class="wrap">
@@ -117,6 +117,7 @@ async function start() {
     $('#b-logout').classList.remove('hidden');
     var role = null;
     try { role = await SB.rpc('my_role'); } catch (e) { SB.signOut(); return show('auth'); }
+    if (role === 'reseller' || role === 'pending') { return location.replace('revenda.html'); }
     if (role !== 'admin') { return show('denied'); }
     show('panel');
     loadStats();

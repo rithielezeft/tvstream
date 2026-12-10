@@ -128,6 +128,9 @@ async function start() {
         var rows = await SB.select('profiles', 'select=id,email,name,role,credits&id=eq.' + SB.session.user.id);
         me = rows[0];
     } catch (e) { SB.signOut(); return show('auth'); }
+    if (me && me.role === 'admin' && new URLSearchParams(location.search).get('painel') !== 'revenda') {
+        return location.replace('admin.html');
+    }
     if (!me || me.role === 'pending') { return show('pending'); }
     show('panel');
     await refreshAll();
