@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Admin — Zeferius TV</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+    <a class="brand" href="admin.html">Stream<span>TV</span> <span class="muted small" style="color:var(--muted)">admin</span></a>
+    <nav><a href="index.html">Site</a><a href="#" id="b-logout" class="hidden">Sair</a></nav>
+</div></header>
+
+<main class="wrap">
+    <div id="auth" class="center-box hidden">
+        <div class="card">
+            <h2>Entrar no painel</h2>
+            <form id="f-login">
+                <label>E-mail</label><input id="l-email" type="email" required autocomplete="email">
+                <label>Senha</label><input id="l-pass" type="password" required autocomplete="current-password">
+                <div style="margin-top:18px"><button type="submit" style="width:100%">Entrar</button></div>
+            </form>
+            <div id="auth-msg"></div>
+        </div>
+    </div>
+
+    <div id="denied" class="center-box hidden"><div class="card"><h2>Acesso negado</h2><p class="muted">Esta conta não é administradora.</p></div></div>
+
+    <div id="panel" class="hidden" style="padding-top:28px">
+        <div class="tabs">
+            <button class="on" data-tab="overview">Visão geral</button>
+            <button data-tab="devices">Dispositivos</button>
+            <button data-tab="resellers">Revendas</button>
+            <button data-tab="ledger">Extrato</button>
+            <button data-tab="settings">Configurações</button>
+        </div>
+
+        <!-- VISÃO GERAL -->
+        <div data-pane="overview">
+            <div class="grid4" id="stats"></div>
+            <br>
+            <div class="card"><h2>Pagamentos</h2>
+                <p class="muted">A integração com a InfinitePay (assinatura direto no site e compra de ZF pelas revendas)
+                   ainda não está ativa. Os pedidos serão registrados na tabela <span class="mono">payments</span> e confirmados
+                   automaticamente pelo webhook da InfinitePay.</p></div>
+        </div>
+
+        <!-- DISPOSITIVOS -->
+        <div data-pane="devices" class="hidden">
+            <div class="card">
+                <div class="row">
+                    <div><label>Buscar MAC ou observação</label><input id="d-q" placeholder="AA:BB ou nome"></div>
+                    <div><label>Situação</label><select id="d-st"><option value="">Todas</option><option value="trial">Teste</option>
+                        <option value="active">Ativo</option><option value="expired">Expirado</option><option value="blocked">Bloqueado</option></select></div>
+                    <div class="shrink"><button id="d-reload" class="secondary">Atualizar</button></div>
+                </div>
+            </div>
+            <div class="card"><div class="table-wrap"><table>
+                <thead><tr><th>MAC</th><th>Chave</th><th>Situação</th><th>Vence</th><th>Revenda</th><th>Modelo</th><th>Último acesso</th><th>Ações</th></tr></thead>
+                <tbody id="devices"></tbody>
+            </table></div>
+            <p class="small muted" id="d-count"></p></div>
+        </div>
+
+        <!-- REVENDAS -->
+        <div data-pane="resellers" class="hidden">
+            <div class="card"><div class="table-wrap"><table>
+                <thead><tr><th>Nome</th><th>E-mail</th><th>WhatsApp</th><th>Papel</th><th>ZF</th><th>Desde</th><th>Ações</th></tr></thead>
+                <tbody id="resellers"></tbody>
+            </table></div></div>
+        </div>
+
+        <!-- EXTRATO -->
+        <div data-pane="ledger" class="hidden">
+            <div class="card"><div class="table-wrap"><table>
+                <thead><tr><th>Data</th><th>Revenda</th><th>Movimento</th><th>ZF</th><th>MAC</th><th>Observação</th></tr></thead>
+                <tbody id="ledger"></tbody>
+            </table></div></div>
+        </div>
+
+        <!-- CONFIGURAÇÕES -->
+        <div data-pane="settings" class="hidden">
+            <div class="card">
+                <h2>Configurações gerais</h2>
+                <form id="f-settings">
+                    <div class="row">
+                        <div><label>Dias de teste grátis (novas TVs)</label><input id="s-trial" type="number" min="0" max="365" required></div>
+                        <div><label>Preço da assinatura anual (R$)</label><input id="s-price" type="number" min="0" step="0.01" required></div>
+                        <div><label>Preço do ZF para revendas (R$)</label><input id="s-credit" type="number" min="0" step="0.01" required></div>
+                    </div>
+                    <label>Endereço do site (aparece na TV)</label><input id="s-site" placeholder="seusite.com.br" maxlength="100">
+                    <label>Contato de suporte (aparece na TV e no site)</label><input id="s-support" placeholder="WhatsApp (11) 99999-9999" maxlength="100">
+                    <div style="margin-top:18px"><button type="submit">Salvar</button></div>
+                </form>
+                <div id="s-msg"></div>
+            </div>
+        </div>
+    </div>
+</main>
+
+<script src="assets/api.js"></script>
+<script>
+var devices = [], profiles = [];
+var DEV_COLS = 'id,mac,device_key,model,app_version,trial_ends_at,subscription_ends_at,reseller_id,blocked,note,created_at,last_seen_at';
+
+function show(id) { ['auth', 'denied', 'panel'].forEach(function (s) { $('#' + s).classList.toggle('hidden', s !== id); }); }
+
+async function start() {
+    if (!SB.loadSession()) { return show('auth'); }
+    $('#b-logout').classList.remove('hidden');
+    var role = null;
+    try { role = await SB.rpc('my_role'); } catch (e) { SB.signOut(); return show('auth'); }
+    if (role !== 'admin') { return show('denied'); }
+    show('panel');
+    loadStats();
+}
+
+$$('.tabs button').forEach(function (b) {
+    b.addEventListener('click', function () {
+        $$('.tabs button').forEach(function (x) { x.classList.toggle('on', x === b); });
+        $$('[data-pane]').forEach(function (p) { p.classList.toggle('hidden', p.dataset.pane !== b.dataset.tab); });
+        ({ overview: loadStats, devices: loadDevices, resellers: loadResellers, ledger: loadLedger, settings: loadSettings })[b.dataset.tab]();
+    });
+});
+
+async function loadStats() {
+    var s = await SB.call('admin_stats');
+    var items = [['TVs registradas', s.devices], ['Em teste', s.trial], ['Assinaturas ativas', s.active], ['Expiradas', s.expired],
+                 ['Novas (7 dias)', s.new_7d], ['Bloqueadas', s.blocked], ['Revendas', s.resellers], ['Revendas pendentes', s.pending]];
+    $('#stats').innerHTML = items.map(function (i) { return '<div class="stat"><div class="l">' + i[0] + '</div><div class="n">' + i[1] + '</div></div>'; }).join('');
+}
+
+// ---------- Dispositivos ----------
+async function loadDevices() {
+    var q = $('#d-q').value.trim(), filter = '';
+    if (q) {
+        var safe = q.replace(/[,()*]/g, '');
+        filter = '&or=(mac.ilike.*' + encodeURIComponent(safe) + '*,note.ilike.*' + encodeURIComponent(safe) + '*)';
+    }
+    devices = await SB.select('devices', 'select=' + DEV_COLS + ',reseller:profiles(email,name)&order=created_at.desc&limit=500' + filter);
+    renderDevices();
+}
+function renderDevices() {
+    var st = $('#d-st').value;
+    var list = devices.filter(function (d) { return !st || deviceStatus(d) === st; });
+    $('#d-count').textContent = list.length + ' dispositivo(s)' + (devices.length >= 500 ? ' (mostrando os 500 mais recentes; use a busca)' : '');
+    $('#devices').innerHTML = list.map(function (d) {
+        var s = deviceStatus(d);
+        return '<tr><td class="mono">' + d.mac + (d.note ? '<div class="small muted" style="font-family:inherit">' + esc(d.note) + '</div>' : '') +
+            '</td><td class="mono">' + d.device_key + '</td><td>' + statusBadge(s) + '</td><td>' + fmtDate(deviceExpires(d)) +
+            '</td><td>' + esc(d.reseller ? (d.reseller.name || d.reseller.email) : '—') + '</td><td class="small">' + esc(d.model || '') + ' ' + esc(d.app_version || '') +
+            '</td><td class="small">' + fmtDateTime(d.last_seen_at) + '</td><td style="white-space:nowrap">' +
+            '<button class="small ok" data-act="activate" data-id="' + d.id + '">+1 ano</button> ' +
+            '<button class="small secondary" data-act="date" data-id="' + d.id + '">Data</button> ' +
+            '<button class="small secondary" data-act="note" data-id="' + d.id + '">Obs.</button> ' +
+            '<button class="small ' + (d.blocked ? 'secondary' : 'danger') + '" data-act="block" data-id="' + d.id + '">' + (d.blocked ? 'Desbloquear' : 'Bloquear') + '</button> ' +
+            '<button class="small danger" data-act="delete" data-id="' + d.id + '">Apagar</button></td></tr>';
+    }).join('') || '<tr><td colspan="8" class="muted">Nenhum dispositivo.</td></tr>';
+}
+$('#devices').addEventListener('click', async function (e) {
+    var act = e.target.dataset.act, id = e.target.dataset.id;
+    if (!act) { return; }
+    var d = devices.filter(function (x) { return x.id === id; })[0];
+    try {
+        if (act === 'activate') {
+            if (!confirm('Adicionar 1 ano de assinatura para ' + d.mac + ' (sem usar ZF)?')) { return; }
+            await SB.call('activate_device', { p_mac: d.mac, p_years: 1 });
+        } else if (act === 'date') {
+            var cur = d.subscription_ends_at ? d.subscription_ends_at.substr(0, 10) : '';
+            var v = prompt('Nova data de vencimento da assinatura (AAAA-MM-DD). Deixe vazio para remover a assinatura:', cur);
+            if (v === null) { return; }
+            if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) { return alert('Use o formato AAAA-MM-DD.'); }
+            await SB.update('devices', 'id=eq.' + id, { subscription_ends_at: v ? v + 'T23:59:59-03:00' : null });
+        } else if (act === 'note') {
+            var n = prompt('Observação para ' + d.mac + ':', d.note || '');
+            if (n === null) { return; }
+            await SB.update('devices', 'id=eq.' + id, { note: n.trim() || null });
+        } else if (act === 'block') {
+            if (!confirm((d.blocked ? 'Desbloquear ' : 'Bloquear ') + d.mac + '?')) { return; }
+            await SB.update('devices', 'id=eq.' + id, { blocked: !d.blocked });
+        } else if (act === 'delete') {
+            if (!confirm('Apagar ' + d.mac + '? As playlists dele serão apagadas e, ao abrir o app de novo, a TV ganha um NOVO período de teste.')) { return; }
+            await SB.remove('devices', 'id=eq.' + id);
+        }
+        await loadDevices();
+    } catch (err) { alert(errMsg(err)); }
+});
+$('#d-reload').addEventListener('click', loadDevices);
+$('#d-st').addEventListener('change', renderDevices);
+$('#d-q').addEventListener('keydown', function (e) { if (e.key === 'Enter') { loadDevices(); } });
+
+// ---------- Revendas ----------
+async function loadResellers() {
+    profiles = await SB.select('profiles', 'select=id,email,name,phone,role,credits,created_at&order=created_at.desc');
+    var roles = { pending: ['Pendente', 'b-pending'], reseller: ['Revenda', 'b-reseller'], admin: ['Admin', 'b-admin'] };
+    $('#resellers').innerHTML = profiles.map(function (p) {
+        var r = roles[p.role];
+        var acts = '';
+        if (p.role === 'pending') { acts += '<button class="small ok" data-act="approve" data-id="' + p.id + '">Aprovar</button> '; }
+        if (p.role === 'reseller') {
+            acts += '<button class="small ok" data-act="credits" data-id="' + p.id + '">ZF ±</button> ' +
+                    '<button class="small danger" data-act="suspend" data-id="' + p.id + '">Suspender</button>';
+        }
+        return '<tr><td>' + esc(p.name || '—') + '</td><td>' + esc(p.email) + '</td><td>' + esc(p.phone || '') + '</td><td><span class="badge ' + r[1] + '">' + r[0] +
+            '</span></td><td><b>' + p.credits + '</b></td><td>' + fmtDate(p.created_at) + '</td><td style="white-space:nowrap">' + acts + '</td></tr>';
+    }).join('') || '<tr><td colspan="7" class="muted">Nenhum cadastro.</td></tr>';
+}
+$('#resellers').addEventListener('click', async function (e) {
+    var act = e.target.dataset.act, id = e.target.dataset.id;
+    if (!act) { return; }
+    var p = profiles.filter(function (x) { return x.id === id; })[0];
+    try {
+        if (act === 'approve') {
+            await SB.update('profiles', 'id=eq.' + id, { role: 'reseller' });
+        } else if (act === 'suspend') {
+            if (!confirm('Suspender ' + p.email + '? Ele não poderá ativar TVs até ser aprovado de novo.')) { return; }
+            await SB.update('profiles', 'id=eq.' + id, { role: 'pending' });
+        } else if (act === 'credits') {
+            var v = prompt('Quantos ZF adicionar para ' + p.email + '? (use negativo para remover)', '10');
+            if (v === null) { return; }
+            var amount = parseInt(v, 10);
+            if (!amount) { return alert('Número inválido.'); }
+            var note = prompt('Observação (ex.: pagamento via Pix em 10/12):', '') || null;
+            await SB.call('admin_grant_credits', { p_reseller: id, p_amount: amount, p_note: note });
+        }
+        await loadResellers();
+    } catch (err) { alert(errMsg(err)); }
+});
+
+// ---------- Extrato ----------
+async function loadLedger() {
+    var rows = await SB.select('credit_transactions',
+        'select=created_at,kind,amount,mac,note,reseller:profiles!credit_transactions_reseller_id_fkey(email,name)&order=created_at.desc&limit=300');
+    var kinds = { purchase: 'Compra', admin_grant: 'ZF do admin', admin_remove: 'Remoção pelo admin', activation: 'Ativação' };
+    $('#ledger').innerHTML = rows.map(function (t) {
+        return '<tr><td>' + fmtDateTime(t.created_at) + '</td><td>' + esc(t.reseller ? (t.reseller.name || t.reseller.email) : '—') + '</td><td>' +
+            (kinds[t.kind] || t.kind) + '</td><td>' + (t.amount > 0 ? '+' : '') + t.amount + '</td><td class="mono">' + esc(t.mac || '') +
+            '</td><td>' + esc(t.note || '') + '</td></tr>';
+    }).join('') || '<tr><td colspan="6" class="muted">Sem movimentações.</td></tr>';
+}
+
+// ---------- Configurações ----------
+async function loadSettings() {
+    var s = (await SB.select('settings', 'select=*&id=eq.1'))[0];
+    $('#s-trial').value = s.trial_days; $('#s-price').value = s.annual_price; $('#s-credit').value = s.credit_price;
+    $('#s-site').value = s.site_url; $('#s-support').value = s.support_contact;
+}
+$('#f-settings').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    try {
+        await SB.update('settings', 'id=eq.1', {
+            trial_days: Number($('#s-trial').value), annual_price: Number($('#s-price').value), credit_price: Number($('#s-credit').value),
+            site_url: $('#s-site').value.trim(), support_contact: $('#s-support').value.trim(), updated_at: new Date().toISOString()
+        });
+        flash($('#s-msg'), 'Configurações salvas.', true);
+    } catch (err) { flash($('#s-msg'), errMsg(err)); }
+});
+
+$('#f-login').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    try { await SB.signIn($('#l-email').value.trim(), $('#l-pass').value); location.reload(); }
+    catch (err) { flash($('#auth-msg'), errMsg(err)); }
+});
+$('#b-logout').addEventListener('click', function (e) { e.preventDefault(); SB.signOut(); location.reload(); });
+
+start();
+</script>
+</body>
+</html>

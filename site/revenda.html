@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel do Revendedor — Zeferius TV</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+    <a class="brand" href="index.html">Stream<span>TV</span></a>
+    <nav><a href="index.html">Site</a><a href="revenda.html" class="on">Revendedor</a>
+        <a href="#" id="b-logout" class="hidden">Sair</a></nav>
+</div></header>
+
+<main class="wrap">
+    <!-- LOGIN / CADASTRO -->
+    <div id="auth" class="center-box hidden">
+        <div class="card">
+            <div class="tabs"><button class="on" data-t="login">Entrar</button><button data-t="signup">Quero ser revendedor</button></div>
+            <form id="f-login">
+                <label>E-mail</label><input id="l-email" type="email" required autocomplete="email">
+                <label>Senha</label><input id="l-pass" type="password" required autocomplete="current-password">
+                <div style="margin-top:18px"><button type="submit" style="width:100%">Entrar</button></div>
+                <p class="small muted" style="margin-bottom:0"><a href="#" id="b-forgot">Esqueci minha senha</a></p>
+            </form>
+            <form id="f-signup" class="hidden">
+                <label>Nome / empresa</label><input id="s-name" required maxlength="80">
+                <label>WhatsApp</label><input id="s-phone" required maxlength="30" placeholder="(11) 99999-9999">
+                <label>E-mail</label><input id="s-email" type="email" required autocomplete="email">
+                <label>Senha (mín. 8 caracteres)</label><input id="s-pass" type="password" minlength="8" required autocomplete="new-password">
+                <div style="margin-top:18px"><button type="submit" style="width:100%">Criar conta</button></div>
+                <p class="small muted">Sua conta é liberada depois da aprovação do administrador.</p>
+            </form>
+            <div id="auth-msg"></div>
+        </div>
+    </div>
+
+    <!-- AGUARDANDO APROVAÇÃO -->
+    <div id="pending" class="center-box hidden">
+        <div class="card">
+            <h2>Cadastro em análise</h2>
+            <p class="muted">Recebemos seu cadastro. Assim que o administrador aprovar, você poderá comprar ZF e
+               ativar TVs por aqui. Volte mais tarde ou fale com o suporte<span class="support"></span>.</p>
+        </div>
+    </div>
+
+    <!-- PAINEL -->
+    <div id="panel" class="hidden" style="padding-top:30px">
+        <div class="grid3">
+            <div class="stat"><div class="l">Seus ZF</div><div class="n" id="credits">0</div><div class="small muted">1 ZF = 1 ano de assinatura para 1 TV</div></div>
+            <div class="stat"><div class="l">Clientes ativos</div><div class="n" id="n-active">0</div></div>
+            <div class="stat"><div class="l">Vencem em 30 dias</div><div class="n" id="n-soon">0</div></div>
+        </div>
+        <br>
+
+        <section class="card">
+            <h2>Ativar / renovar uma TV</h2>
+            <p class="muted small" style="margin-top:-8px">O cliente precisa ter aberto o app na TV ao menos uma vez. O MAC aparece na tela do app.</p>
+            <form id="f-lookup" class="row">
+                <div><label>Endereço MAC</label><input id="a-mac" class="mono" placeholder="AA:BB:CC:DD:EE:FF" required></div>
+                <div class="shrink"><button type="submit" class="secondary">Consultar</button></div>
+            </form>
+            <div id="lookup" class="hidden" style="margin-top:16px">
+                <div class="card" style="background:var(--panel2);margin:0">
+                    <div id="lookup-info"></div>
+                    <form id="f-activate" class="row" style="margin-top:12px">
+                        <div><label>Período</label>
+                            <select id="a-years"><option value="1">1 ano (1 ZF)</option><option value="2">2 anos (2 ZF)</option><option value="3">3 anos (3 ZF)</option></select></div>
+                        <div><label>Observação (opcional)</label><input id="a-note" maxlength="200" placeholder="Nome do cliente, telefone…"></div>
+                        <div class="shrink"><button type="submit" class="ok">Ativar</button></div>
+                    </form>
+                </div>
+            </div>
+            <div id="act-msg"></div>
+        </section>
+
+        <section class="card">
+            <div class="row" style="align-items:center"><h2 style="margin:0">Meus clientes</h2>
+                <div class="shrink"><input id="c-search" placeholder="Buscar MAC ou observação" style="min-width:240px"></div></div>
+            <div class="table-wrap"><table>
+                <thead><tr><th>MAC</th><th>Situação</th><th>Vence em</th><th>Observação</th><th>Último acesso</th><th></th></tr></thead>
+                <tbody id="clients"></tbody>
+            </table></div>
+        </section>
+
+        <section class="card">
+            <h2>Comprar ZF</h2>
+            <p class="muted">Valor por ZF: <b id="credit-price">a definir</b>. A compra online (InfinitePay) será liberada em breve.
+               Por enquanto, fale com o administrador<span class="support"></span>.</p>
+        </section>
+
+        <section class="card">
+            <h2>Extrato de ZF</h2>
+            <div class="table-wrap"><table>
+                <thead><tr><th>Data</th><th>Movimento</th><th>ZF</th><th>MAC</th><th>Observação</th></tr></thead>
+                <tbody id="ledger"></tbody>
+            </table></div>
+        </section>
+    </div>
+</main>
+
+<footer><div class="wrap">Zeferius TV é um reprodutor de mídia. Revendedores vendem apenas a assinatura do aplicativo, nunca conteúdo.</div></footer>
+
+<script src="assets/api.js"></script>
+<script>
+var me = null, clients = [];
+
+function show(id) { ['auth', 'pending', 'panel'].forEach(function (s) { $('#' + s).classList.toggle('hidden', s !== id); }); }
+
+async function start() {
+    try {
+        var s = await SB.rpc('public_settings');
+        if (s.support) { $$('.support').forEach(function (e) { e.textContent = ': ' + s.support; }); }
+        if (Number(s.credit_price) > 0) { $('#credit-price').textContent = 'R$ ' + Number(s.credit_price).toFixed(2).replace('.', ','); }
+    } catch (e) {}
+
+    if (!SB.loadSession()) { return show('auth'); }
+    $('#b-logout').classList.remove('hidden');
+    try {
+        var rows = await SB.select('profiles', 'select=id,email,name,role,credits&id=eq.' + SB.session.user.id);
+        me = rows[0];
+    } catch (e) { SB.signOut(); return show('auth'); }
+    if (!me || me.role === 'pending') { return show('pending'); }
+    show('panel');
+    await refreshAll();
+}
+
+async function refreshAll() {
+    var rows = await SB.select('profiles', 'select=credits&id=eq.' + me.id);
+    $('#credits').textContent = rows[0].credits;
+    clients = await SB.select('devices',
+        'select=id,mac,trial_ends_at,subscription_ends_at,blocked,note,last_seen_at,model&reseller_id=eq.' + me.id +
+        '&order=subscription_ends_at.asc.nullslast');
+    renderClients();
+    var ledger = await SB.select('credit_transactions', 'select=created_at,kind,amount,mac,note&reseller_id=eq.' + me.id + '&order=created_at.desc&limit=100');
+    var kinds = { purchase: 'Compra', admin_grant: 'ZF do admin', admin_remove: 'Ajuste do admin', activation: 'Ativação' };
+    $('#ledger').innerHTML = ledger.length ? ledger.map(function (t) {
+        return '<tr><td>' + fmtDateTime(t.created_at) + '</td><td>' + (kinds[t.kind] || t.kind) + '</td><td>' +
+            (t.amount > 0 ? '+' : '') + t.amount + '</td><td class="mono">' + esc(t.mac || '') + '</td><td>' + esc(t.note || '') + '</td></tr>';
+    }).join('') : '<tr><td colspan="5" class="muted">Sem movimentações.</td></tr>';
+}
+
+function renderClients() {
+    var q = $('#c-search').value.trim().toLowerCase(), soon = Date.now() + 30 * 86400000, nA = 0, nS = 0;
+    clients.forEach(function (d) {
+        var st = deviceStatus(d);
+        if (st === 'active') { nA++; if (new Date(d.subscription_ends_at).getTime() < soon) { nS++; } }
+    });
+    $('#n-active').textContent = nA; $('#n-soon').textContent = nS;
+    var list = clients.filter(function (d) { return !q || d.mac.toLowerCase().indexOf(q) >= 0 || (d.note || '').toLowerCase().indexOf(q) >= 0; });
+    $('#clients').innerHTML = list.length ? list.map(function (d) {
+        return '<tr><td class="mono">' + d.mac + '</td><td>' + statusBadge(deviceStatus(d)) + '</td><td>' + fmtDate(deviceExpires(d)) +
+            '</td><td>' + esc(d.note || '') + '</td><td>' + fmtDateTime(d.last_seen_at) +
+            '</td><td><button class="small secondary" data-renew="' + d.mac + '">Renovar</button></td></tr>';
+    }).join('') : '<tr><td colspan="6" class="muted">Nenhum cliente ainda. Ative a primeira TV acima.</td></tr>';
+}
+
+// ---------- Login / cadastro ----------
+$$('#auth .tabs button').forEach(function (b) {
+    b.addEventListener('click', function () {
+        $$('#auth .tabs button').forEach(function (x) { x.classList.toggle('on', x === b); });
+        $('#f-login').classList.toggle('hidden', b.dataset.t !== 'login');
+        $('#f-signup').classList.toggle('hidden', b.dataset.t !== 'signup');
+        flash($('#auth-msg'), '');
+    });
+});
+$('#f-login').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    try { await SB.signIn($('#l-email').value.trim(), $('#l-pass').value); location.reload(); }
+    catch (err) { flash($('#auth-msg'), errMsg(err)); }
+});
+$('#f-signup').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    try {
+        var r = await SB.signUp($('#s-email').value.trim(), $('#s-pass').value, { name: $('#s-name').value.trim(), phone: $('#s-phone').value.trim() });
+        if (r && r.access_token) { SB.saveSession(r); location.reload(); return; }
+        flash($('#auth-msg'), 'Cadastro criado! Confirme seu e-mail pelo link que enviamos e depois entre.', true);
+    } catch (err) { flash($('#auth-msg'), errMsg(err)); }
+});
+$('#b-forgot').addEventListener('click', async function (e) {
+    e.preventDefault();
+    var email = $('#l-email').value.trim();
+    if (!email) { return flash($('#auth-msg'), 'Digite seu e-mail no campo acima.'); }
+    try { await SB.resetPassword(email); flash($('#auth-msg'), 'Se o e-mail existir, enviamos um link para redefinir a senha.', true); }
+    catch (err) { flash($('#auth-msg'), errMsg(err)); }
+});
+$('#b-logout').addEventListener('click', function (e) { e.preventDefault(); SB.signOut(); location.reload(); });
+
+// ---------- Ativação ----------
+$('#f-lookup').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    flash($('#act-msg'), '');
+    var mac = normMac($('#a-mac').value);
+    if (!mac) { return flash($('#act-msg'), 'Endereço MAC inválido.'); }
+    try {
+        var d = await SB.call('reseller_lookup', { p_mac: mac });
+        $('#lookup-info').innerHTML = '<b class="mono">' + d.mac + '</b> · ' + statusBadge(d.status) + ' · vence em ' + fmtDate(d.expires_at) +
+            (d.model ? ' · ' + esc(d.model) : '') + (d.mine ? ' · <span class="muted">seu cliente</span>' : '');
+        $('#lookup').classList.remove('hidden');
+        $('#lookup').dataset.mac = d.mac;
+    } catch (err) { $('#lookup').classList.add('hidden'); flash($('#act-msg'), errMsg(err)); }
+});
+$('#f-activate').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var mac = $('#lookup').dataset.mac, years = Number($('#a-years').value);
+    if (!confirm('Ativar ' + mac + ' por ' + years + ' ano(s)? Serão usados ' + years + ' ZF(s).')) { return; }
+    var btn = this.querySelector('button'); btn.disabled = true;
+    try {
+        var r = await SB.call('activate_device', { p_mac: mac, p_years: years, p_note: $('#a-note').value.trim() || null });
+        flash($('#act-msg'), 'TV ' + mac + ' ativada até ' + fmtDate(r.subscription_ends_at) + '. A TV libera sozinha em alguns segundos.', true);
+        $('#lookup').classList.add('hidden'); this.reset(); $('#a-mac').value = '';
+        await refreshAll();
+    } catch (err) { flash($('#act-msg'), errMsg(err)); }
+    btn.disabled = false;
+});
+$('#clients').addEventListener('click', function (e) {
+    var mac = e.target.getAttribute('data-renew');
+    if (!mac) { return; }
+    $('#a-mac').value = mac;
+    $('#f-lookup').requestSubmit();
+    $('#a-mac').scrollIntoView({ behavior: 'smooth', block: 'center' });
+});
+$('#c-search').addEventListener('input', renderClients);
+
+start();
+</script>
+</body>
+</html>

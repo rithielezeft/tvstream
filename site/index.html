@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zeferius TV — Player IPTV para TV Samsung</title>
+<meta name="description" content="Reprodutor de listas M3U, M3U8 e Xtream para TVs Samsung. Não fornecemos conteúdo.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+    <a class="brand" href="index.html">Stream<span>TV</span></a>
+    <nav><a href="#enviar" class="on">Enviar playlist</a><a href="revenda.html">Revendedor</a></nav>
+</div></header>
+
+<main class="wrap">
+    <section class="hero">
+        <h1>Seu player de listas IPTV na TV Samsung</h1>
+        <p>O Zeferius TV reproduz listas M3U, M3U8 e Xtream que você já possui. Instale o app na TV, anote o MAC e a chave
+           que aparecem na tela e envie sua lista por aqui.</p>
+    </section>
+
+    <div class="disclaimer" style="margin-bottom:28px">
+        <b>Importante:</b> o Zeferius TV é <b>apenas um reprodutor de mídia</b>. Não fornecemos, vendemos, hospedamos
+        nem indicamos nenhum conteúdo, canal, filme ou lista. O app não vem com nenhum conteúdo. Você é o único
+        responsável pelas listas que adiciona e deve ter o direito de acessá-las.
+    </div>
+
+    <div class="grid3" style="margin-bottom:34px">
+        <div class="step"><b>1</b><h3>Abra o app na TV</h3><p>O MAC e a chave aparecem na tela inicial. Você ganha <span class="trial-days">15</span> dias de teste grátis.</p></div>
+        <div class="step"><b>2</b><h3>Entre aqui</h3><p>Digite o MAC e a chave abaixo para gerenciar as listas dessa TV.</p></div>
+        <div class="step"><b>3</b><h3>Envie sua lista</h3><p>Cole o link M3U ou os dados Xtream. A TV carrega sozinha em segundos.</p></div>
+    </div>
+
+    <!-- LOGIN DO DISPOSITIVO -->
+    <section id="enviar" class="card">
+        <h2>Acessar minha TV</h2>
+        <form id="f-login" class="row">
+            <div><label for="mac">Endereço MAC</label><input id="mac" class="mono" placeholder="AA:BB:CC:DD:EE:FF" autocomplete="off" required></div>
+            <div><label for="key">Chave do dispositivo</label><input id="key" class="mono" placeholder="6 dígitos" inputmode="numeric" maxlength="6" autocomplete="off" required></div>
+            <div class="shrink"><button type="submit">Acessar</button></div>
+        </form>
+        <div id="login-msg"></div>
+    </section>
+
+    <!-- PAINEL DO DISPOSITIVO -->
+    <div id="device" class="hidden">
+        <section class="card">
+            <div class="row" style="align-items:center">
+                <div><h2 style="margin:0">TV <span class="mono" id="d-mac"></span></h2>
+                     <div class="muted" id="d-status"></div></div>
+                <div class="shrink"><button class="secondary" id="b-logout">Trocar de TV</button></div>
+            </div>
+            <div id="renew" class="hidden" style="margin-top:16px">
+                <div class="alert err" id="renew-text"></div>
+                <p class="muted small" id="renew-how"></p>
+            </div>
+        </section>
+
+        <section class="card">
+            <h2>Playlists desta TV</h2>
+            <div id="pl-list"></div>
+        </section>
+
+        <section class="card">
+            <h2>Adicionar playlist</h2>
+            <form id="f-add">
+                <div class="row">
+                    <div><label for="pl-name">Nome</label><input id="pl-name" maxlength="60" placeholder="Ex.: Minha lista" required></div>
+                    <div><label for="pl-kind">Tipo</label>
+                        <select id="pl-kind"><option value="m3u">Link M3U / M3U8</option><option value="xtream">Xtream Codes</option></select></div>
+                </div>
+                <div id="g-m3u"><label for="pl-url">Link da lista</label><input id="pl-url" type="url" placeholder="http://servidor.com/lista.m3u"></div>
+                <div id="g-xt" class="hidden">
+                    <label for="pl-host">Servidor (URL)</label><input id="pl-host" type="url" placeholder="http://servidor.com:8080">
+                    <div class="row">
+                        <div><label for="pl-user">Usuário</label><input id="pl-user" autocomplete="off"></div>
+                        <div><label for="pl-pass">Senha</label><input id="pl-pass" type="password" autocomplete="off"></div>
+                    </div>
+                </div>
+                <label style="display:flex;gap:10px;align-items:flex-start;margin-top:18px;font-weight:400;color:var(--text)">
+                    <input type="checkbox" id="pl-agree" style="width:auto;margin-top:4px" required>
+                    <span>Declaro que tenho o direito de acessar o conteúdo desta lista e que o Zeferius TV não fornece nenhum conteúdo.</span>
+                </label>
+                <div style="margin-top:16px"><button type="submit">Enviar para a TV</button></div>
+            </form>
+            <div id="add-msg"></div>
+        </section>
+    </div>
+
+    <section class="card" id="precos">
+        <h2>Assinatura</h2>
+        <p class="muted">Cada TV tem <b><span class="trial-days">15</span> dias de teste grátis</b>. Depois disso, a assinatura anual
+           do player custa <b id="price">—</b> por TV. Ative com o seu revendedor ou, em breve, direto por aqui.</p>
+        <p class="muted small">A assinatura é do aplicativo (o player). Ela não inclui nenhuma lista, canal ou conteúdo.</p>
+    </section>
+</main>
+
+<footer><div class="wrap">
+    Zeferius TV é um reprodutor de mídia. Não hospedamos nem distribuímos conteúdo de terceiros.
+    <span id="support"></span> Suporte WhatsApp: <a href="https://wa.me/5532999103556" style="color:inherit">+55 32 99910-3556</a>
+</div></footer>
+
+<script src="assets/api.js"></script>
+<script>
+var dev = null; // { mac, key }
+
+async function loadSettings() {
+    try {
+        var s = await SB.rpc('public_settings');
+        $$('.trial-days').forEach(function (e) { e.textContent = s.trial_days; });
+        $('#price').textContent = Number(s.annual_price) > 0 ? 'R$ ' + Number(s.annual_price).toFixed(2).replace('.', ',') : 'a definir';
+        if (s.support) { $('#support').textContent = ' · Suporte: ' + s.support; }
+        window.SETTINGS = s;
+    } catch (e) {}
+}
+
+async function refreshDevice() {
+    var d = await SB.call('web_device_info', { p_mac: dev.mac, p_key: dev.key });
+    $('#d-mac').textContent = d.mac;
+    var label = { trial: 'Teste grátis até ', active: 'Assinatura ativa até ', expired: 'Venceu em ', blocked: 'Bloqueado' }[d.status];
+    $('#d-status').innerHTML = statusBadge(d.status) + ' ' + esc(label) + (d.status !== 'blocked' ? fmtDate(d.expires_at) : '');
+
+    var expired = d.status === 'expired' || d.status === 'blocked';
+    $('#renew').classList.toggle('hidden', !expired);
+    if (expired) {
+        $('#renew-text').textContent = d.status === 'blocked' ? 'Esta TV está bloqueada.' :
+            'O período desta TV terminou. As playlists ficam salvas, mas a TV só volta a reproduzir depois da renovação.';
+        $('#renew-how').textContent = 'Renove a assinatura anual com o seu revendedor informando o MAC ' + d.mac + '.' +
+            (window.SETTINGS && SETTINGS.support ? ' Suporte: ' + SETTINGS.support : '');
+    }
+
+    var box = $('#pl-list');
+    if (!d.playlists.length) {
+        box.innerHTML = '<p class="muted">Nenhuma playlist ainda. Adicione abaixo.</p>';
+        return;
+    }
+    box.innerHTML = d.playlists.map(function (p) {
+        var where = p.kind === 'xtream' ? 'Xtream · ' + esc(p.host) + ' · usuário ' + esc(p.username) : 'M3U · ' + esc(p.url);
+        return '<div class="pl-item"><div><b>' + esc(p.name) + '</b><div class="meta">' + where +
+               '</div></div><button class="small danger" data-del="' + p.id + '">Remover</button></div>';
+    }).join('');
+}
+
+$('#f-login').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var mac = normMac($('#mac').value), key = $('#key').value.trim();
+    if (!mac) { return flash($('#login-msg'), 'Endereço MAC inválido. Ele tem 12 letras/números, como AA:BB:CC:DD:EE:FF.'); }
+    if (!/^\d{6}$/.test(key)) { return flash($('#login-msg'), 'A chave tem 6 números.'); }
+    flash($('#login-msg'), '');
+    dev = { mac: mac, key: key };
+    try {
+        await refreshDevice();
+        sessionStorage.setItem('dev', JSON.stringify(dev));
+        $('#enviar').classList.add('hidden');
+        $('#device').classList.remove('hidden');
+    } catch (err) {
+        dev = null;
+        flash($('#login-msg'), errMsg(err));
+    }
+});
+
+$('#b-logout').addEventListener('click', function () {
+    sessionStorage.removeItem('dev'); dev = null;
+    $('#device').classList.add('hidden'); $('#enviar').classList.remove('hidden');
+    $('#key').value = '';
+});
+
+$('#pl-kind').addEventListener('change', function () {
+    var xt = this.value === 'xtream';
+    $('#g-m3u').classList.toggle('hidden', xt);
+    $('#g-xt').classList.toggle('hidden', !xt);
+});
+
+$('#f-add').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var btn = this.querySelector('button[type=submit]');
+    btn.disabled = true;
+    try {
+        await SB.call('web_playlist_add', {
+            p_mac: dev.mac, p_key: dev.key, p_name: $('#pl-name').value, p_kind: $('#pl-kind').value,
+            p_url: $('#pl-url').value || null, p_host: $('#pl-host').value || null,
+            p_user: $('#pl-user').value || null, p_pass: $('#pl-pass').value || null
+        });
+        this.reset();
+        $('#pl-kind').dispatchEvent(new Event('change'));
+        flash($('#add-msg'), 'Playlist enviada! Em alguns segundos ela aparece na TV.', true);
+        await refreshDevice();
+    } catch (err) {
+        flash($('#add-msg'), errMsg(err));
+    }
+    btn.disabled = false;
+});
+
+$('#pl-list').addEventListener('click', async function (e) {
+    var id = e.target.getAttribute('data-del');
+    if (!id || !confirm('Remover esta playlist da TV?')) { return; }
+    try { await SB.call('web_playlist_delete', { p_mac: dev.mac, p_key: dev.key, p_id: id }); await refreshDevice(); }
+    catch (err) { alert(errMsg(err)); }
+});
+
+// Preenche MAC pela URL (?mac=...) e mantém a sessão da aba
+(function init() {
+    loadSettings();
+    var q = new URLSearchParams(location.search);
+    if (q.get('mac')) { $('#mac').value = q.get('mac'); }
+    try {
+        var saved = JSON.parse(sessionStorage.getItem('dev'));
+        if (saved) { $('#mac').value = saved.mac; $('#key').value = saved.key; $('#f-login').requestSubmit(); }
+    } catch (e) {}
+})();
+</script>
+</body>
+</html>
