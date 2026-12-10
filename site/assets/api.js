@@ -80,7 +80,7 @@ var SB = {
 
 // ---------- Utilitários de página ----------
 function $(s) { return document.querySelector(s); }
-function $$(s) { return Array.prototype.slice.call(document.querySelectorAll(s)); }
+function $$(s, root) { return Array.prototype.slice.call((root || document).querySelectorAll(s)); }
 function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
         return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -131,6 +131,7 @@ var ERRORS = {
     server_not_configured: 'Pagamento online indisponível no momento.',
     check_failed: 'Não foi possível confirmar o pagamento agora. Se pagou, ele será confirmado em instantes.',
     already_paid: 'Este pedido já foi pago.',
+    invalid_provider: 'Forma de pagamento inválida.',
     amount_mismatch: 'O valor pago não confere com o pedido. Fale com o suporte.',
     'Invalid login credentials': 'E-mail ou senha incorretos.',
     'Email not confirmed': 'Confirme seu e-mail pelo link que enviamos antes de entrar.',
@@ -143,18 +144,50 @@ async function apiPost(path, body) {
     if (!r.ok || !j || j.ok === false) { throw new Error((j && j.error) || 'payment_provider_error'); }
     return j;
 }
-async function goCheckout(paymentId) {
-    var j = await apiPost('/api/checkout', { id: paymentId });
+async function goCheckout(paymentId, provider) {
+    var j = await apiPost('/api/checkout', { id: paymentId, provider: provider || 'infinitepay' });
     location.href = j.url;
 }
+var PROVIDER_LABEL = { infinitepay: 'InfinitePay', mercadopago: 'Mercado Pago' };
+// Botões de pagamento conforme as formas ativas no admin
+function renderPayButtons(box, providers, text, onPay) {
+    providers = providers || [];
+    if (!providers.length) { box.innerHTML = '<span class="muted small">Pagamento online ainda não disponível. Fale com o suporte.</span>'; return; }
+    box.innerHTML = providers.map(function (p) {
+        var label = providers.length > 1 ? text + ' com ' + PROVIDER_LABEL[p] : text;
+        return '<button type="button" class="pay-btn pay-' + p + '" data-provider="' + p + '">' + esc(label) + '</button>';
+    }).join(' ');
+    $$('.pay-btn', box).forEach(function (b) {
+        b.addEventListener('click', async function () {
+            $$('.pay-btn', box).forEach(function (x) { x.disabled = true; });
+            try { await onPay(b.dataset.provider); }
+            finally { $$('.pay-btn', box).forEach(function (x) { x.disabled = false; }); }
+        });
+    });
+}
 // Ao voltar do checkout a InfinitePay acrescenta order_nsu, transaction_nsu e slug na URL
+// Mercado Pago acrescenta payment_id/collection_id, status e external_reference
 async function confirmReturn() {
     var q = new URLSearchParams(location.search);
-    if (!q.get('order_nsu') || !q.get('transaction_nsu')) { return null; }
-    var res = null;
-    try { res = await apiPost('/api/confirm', { order_nsu: q.get('order_nsu'), transaction_nsu: q.get('transaction_nsu'), slug: q.get('slug') || q.get('invoice_slug') }); }
-    catch (e) { res = { ok: false, error: e.message }; }
-    ['order_nsu', 'transaction_nsu', 'slug', 'invoice_slug', 'capture_method', 'receipt_url'].forEach(function (k) { q.delete(k); });
+    var mpId = q.get('payment_id') || q.get('collection_id');
+    var body = null;
+    if (q.get('order_nsu') && q.get('transaction_nsu')) {
+        body = { provider: 'infinitepay', order_nsu: q.get('order_nsu'), transaction_nsu: q.get('transaction_nsu'), slug: q.get('slug') || q.get('invoice_slug') };
+    } else if (mpId && mpId !== 'null') {
+        body = { provider: 'mercadopago', payment_id: mpId };
+    } else if (q.get('preference_id') || q.get('external_reference')) {
+        body = null;   // voltou do Mercado Pago sem pagar
+    }
+    var cancelled = !body && (q.get('preference_id') || q.get('collection_status') === 'null');
+    var res = cancelled ? { ok: false, error: 'not_paid' } : null;
+    if (body) {
+        try { res = await apiPost('/api/confirm', body); }
+        catch (e) { res = { ok: false, error: e.message }; }
+    }
+    ['order_nsu', 'transaction_nsu', 'slug', 'invoice_slug', 'capture_method', 'receipt_url', 'payment_id', 'collection_id',
+     'collection_status', 'status', 'external_reference', 'payment_type', 'merchant_order_id', 'preference_id', 'site_id',
+     'processing_mode', 'merchant_account_id'].forEach(function (k) { q.delete(k); });
+    if (!res) { return null; }
     history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : ''));
     return res;
 }

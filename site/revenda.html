@@ -89,7 +89,7 @@
             <p class="muted">Valor por ZF: <b id="credit-price">a definir</b>. Pague com Pix ou cartão; os ZF entram no saldo assim que o pagamento é aprovado.</p>
             <form id="f-buy" class="row" style="align-items:flex-end">
                 <div><label>Quantidade de ZF</label><input id="buy-qty" type="number" min="1" max="1000" value="10" required></div>
-                <div class="shrink"><button type="submit" id="buy-btn">Comprar <span id="buy-total"></span></button></div>
+                <div class="shrink"><div class="muted small" style="margin-bottom:8px">Total: <b id="buy-total">—</b></div><div id="buy-btns"></div></div>
             </form>
             <div id="buy-msg"></div>
         </section>
@@ -119,6 +119,7 @@ async function start() {
         window.SETTINGS = s;
         if (Number(s.credit_price) > 0) { $('#credit-price').textContent = money(s.credit_price); }
         updateBuyTotal();
+        renderPayButtons($('#buy-btns'), s.providers, 'Pagar', buyZF);
     } catch (e) {}
     var paid = await confirmReturn();
 
@@ -206,17 +207,18 @@ $('#b-logout').addEventListener('click', function (e) { e.preventDefault(); SB.s
 // ---------- Ativação ----------
 function updateBuyTotal() {
     var p = Number((window.SETTINGS || {}).credit_price || 0), q = Number($('#buy-qty').value || 0);
-    $('#buy-total').textContent = p > 0 && q > 0 ? '(' + money(p * q) + ')' : '';
+    $('#buy-total').textContent = p > 0 && q > 0 ? money(p * q) : '—';
 }
 $('#buy-qty').addEventListener('input', updateBuyTotal);
-$('#f-buy').addEventListener('submit', async function (e) {
-    e.preventDefault();
-    var btn = $('#buy-btn'); btn.disabled = true;
+$('#f-buy').addEventListener('submit', function (e) { e.preventDefault(); });
+async function buyZF(provider) {
+    var qty = Number($('#buy-qty').value);
+    if (!(qty >= 1 && qty <= 1000)) { return flash($('#buy-msg'), errMsg('invalid_qty')); }
     try {
-        var r = await SB.call('reseller_payment_create', { p_qty: Number($('#buy-qty').value) });
-        await goCheckout(r.id);
-    } catch (err) { flash($('#buy-msg'), errMsg(err)); btn.disabled = false; }
-});
+        var r = await SB.call('reseller_payment_create', { p_qty: qty });
+        await goCheckout(r.id, provider);
+    } catch (err) { flash($('#buy-msg'), errMsg(err)); }
+}
 
 $('#f-lookup').addEventListener('submit', async function (e) {
     e.preventDefault();

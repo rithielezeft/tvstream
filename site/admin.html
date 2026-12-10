@@ -95,6 +95,11 @@
                         <div><label>Preço do ZF para revendas (R$)</label><input id="s-credit" type="number" min="0" step="0.01" required></div>
                     </div>
                     <label>InfiniteTag da InfinitePay (recebe os pagamentos de ZF e assinaturas)</label><input id="s-ip" placeholder="sua_infinitetag (sem o $)" maxlength="60">
+                    <h3 style="margin:26px 0 4px">Mercado Pago</h3>
+                    <p class="muted small" style="margin-top:0">Developer Dashboard do Mercado Pago → sua aplicação → Credenciais de <b>produção</b> → Access Token (APP_USR-…). Deixe em branco para manter o atual.</p>
+                    <label>Access Token <span id="mp-state" class="small"></span></label><input id="s-mp-token" type="password" placeholder="APP_USR-…" autocomplete="off" maxlength="200">
+                    <label>Assinatura secreta do webhook (opcional)</label><input id="s-mp-secret" type="password" placeholder="deixe em branco para manter" autocomplete="off" maxlength="200">
+                    <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="s-mp-off" style="width:auto"> Desativar Mercado Pago</label>
                     <label>Endereço do site (aparece na TV)</label><input id="s-site" placeholder="seusite.com.br" maxlength="100">
                     <label>Contato de suporte (aparece na TV e no site)</label><input id="s-support" placeholder="WhatsApp (11) 99999-9999" maxlength="100">
                     <div style="margin-top:18px"><button type="submit">Salvar</button></div>
@@ -263,15 +268,28 @@ async function loadSettings() {
     var s = (await SB.select('settings', 'select=*&id=eq.1'))[0];
     $('#s-trial').value = s.trial_days; $('#s-price').value = s.annual_price; $('#s-credit').value = s.credit_price;
     $('#s-site').value = s.site_url; $('#s-support').value = s.support_contact; $('#s-ip').value = s.infinitepay_handle || '';
+    $('#s-mp-token').value = ''; $('#s-mp-secret').value = ''; $('#s-mp-off').checked = false;
+    $('#mp-state').innerHTML = s.mp_access_token ? '<span class="badge b-active">ativo · …' + esc(String(s.mp_access_token).slice(-4)) + '</span>' : '<span class="badge">desativado</span>';
 }
 $('#f-settings').addEventListener('submit', async function (e) {
     e.preventDefault();
     try {
-        await SB.update('settings', 'id=eq.1', {
+        var mp = {};
+        if ($('#s-mp-off').checked) { mp = { mp_access_token: '', mp_webhook_secret: '' }; }
+        else {
+            var tok = $('#s-mp-token').value.trim(), sec = $('#s-mp-secret').value.trim();
+            if (tok) {
+                if (!/^(APP_USR|TEST)-/.test(tok)) { return flash($('#s-msg'), 'O Access Token do Mercado Pago começa com APP_USR-'); }
+                mp.mp_access_token = tok;
+            }
+            if (sec) { mp.mp_webhook_secret = sec; }
+        }
+        await SB.update('settings', 'id=eq.1', Object.assign(mp, {
             trial_days: Number($('#s-trial').value), annual_price: Number($('#s-price').value), credit_price: Number($('#s-credit').value),
             site_url: $('#s-site').value.trim(), support_contact: $('#s-support').value.trim(), infinitepay_handle: $('#s-ip').value.trim().replace(/^\$/, ''), updated_at: new Date().toISOString()
-        });
+        }));
         flash($('#s-msg'), 'Configurações salvas.', true);
+        loadSettings();
     } catch (err) { flash($('#s-msg'), errMsg(err)); }
 });
 

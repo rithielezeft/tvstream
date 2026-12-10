@@ -10,6 +10,8 @@ Variaveis (arquivo /etc/tvzeferius.env, carregado pelo systemd):
   SUPABASE_SERVICE_KEY  chave secreta do Supabase (nunca vai para o navegador)
   PUBLIC_URL            https://tv.zeferius.com.br
 """
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -18,6 +20,7 @@ import sys
 import urllib.error
 import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE = os.path.join(ROOT, "site")
@@ -26,6 +29,10 @@ SB_URL = os.environ.get("SUPABASE_URL", "https://weefutaeycaisplowyzt.supabase.c
 SB_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "").strip()
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "https://tv.zeferius.com.br").rstrip("/")
 IP_API = os.environ.get("INFINITEPAY_API", "https://api.checkout.infinitepay.io").rstrip("/")
+MP_API = os.environ.get("MERCADOPAGO_API", "https://api.mercadopago.com").rstrip("/")
+_pub = urlsplit(PUBLIC_URL)
+# auto_return e webhook do Mercado Pago so funcionam com endereco publico em HTTPS
+PUBLIC_HTTPS = _pub.scheme == "https" and _pub.hostname not in ("localhost", "127.0.0.1", "0.0.0.0")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 MAX_BODY = 64 * 1024
 
@@ -82,22 +89,34 @@ def get_payment(pid):
     return rows[0]
 
 
+def get_settings():
+    rows = sb("GET", "/rest/v1/settings?id=eq.1&select=infinitepay_handle,mp_access_token,mp_webhook_secret")
+    return rows[0] if rows else {}
+
+
+def mp_token():
+    tok = (get_settings().get("mp_access_token") or "").strip()
+    if not tok:
+        raise ApiError("payment_not_configured", 503)
+    return tok
+
+
 def get_handle():
-    rows = sb("GET", "/rest/v1/settings?id=eq.1&select=infinitepay_handle")
-    handle = (rows[0].get("infinitepay_handle") if rows else "") or ""
+    handle = get_settings().get("infinitepay_handle") or ""
     handle = handle.strip().lstrip("$")
     if not handle:
         raise ApiError("payment_not_configured", 503)
     return handle
 
 
-def create_checkout(pid):
+def create_checkout(pid, provider="infinitepay"):
+    if provider not in ("infinitepay", "mercadopago"):
+        raise ApiError("invalid_provider")
     p = get_payment(pid)
     if p["status"] != "pending":
         raise ApiError("already_paid" if p["status"] == "paid" else "invalid_status", 409)
-    if p.get("checkout_url"):
+    if p.get("checkout_url") and (p.get("provider") or "infinitepay") == provider:
         return p["checkout_url"]
-    handle = get_handle()
     cents = int(round(float(p["amount"]) * 100))
     if p["kind"] == "credits":
         desc = "Zeferius TV - %d ZF" % p["credits"]
@@ -105,6 +124,17 @@ def create_checkout(pid):
     else:
         desc = "Zeferius TV - assinatura anual"
         back = PUBLIC_URL + "/?mac=" + (p.get("mac") or "").replace(":", "")
+    if provider == "mercadopago":
+        url = mp_create_preference(p, desc, back)
+    else:
+        url = ip_create_link(p, desc, back, cents)
+    sb("PATCH", "/rest/v1/payments?id=eq.%s" % p["id"], {"checkout_url": url, "provider": provider}, {"Prefer": "return=minimal"})
+    log.info("checkout %s criado pedido=%s valor=%s", provider, p["id"], cents)
+    return url
+
+
+def ip_create_link(p, desc, back, cents):
+    handle = get_handle()
     body = {
         "handle": handle,
         "order_nsu": p["id"],
@@ -119,9 +149,72 @@ def create_checkout(pid):
     if status >= 300 or not url:
         log.error("infinitepay links -> %s %s", status, data)
         raise ApiError("payment_provider_error", 502)
-    sb("PATCH", "/rest/v1/payments?id=eq.%s" % p["id"], {"checkout_url": url}, {"Prefer": "return=minimal"})
-    log.info("checkout criado pedido=%s valor=%s", p["id"], cents)
     return url
+
+
+# ---------------------------------------------------------------- Mercado Pago (Checkout Pro)
+def mp_create_preference(p, desc, back):
+    body = {
+        "items": [{"id": p["id"], "title": desc, "quantity": 1,
+                   "unit_price": round(float(p["amount"]), 2), "currency_id": "BRL"}],
+        "external_reference": p["id"],
+        "back_urls": {"success": back, "failure": back, "pending": back},
+        "statement_descriptor": "ZEFERIUSTV",
+    }
+    if PUBLIC_HTTPS:
+        body["auto_return"] = "approved"
+        body["notification_url"] = PUBLIC_URL + "/api/webhook/mercadopago"
+    status, data = http_json("POST", MP_API + "/checkout/preferences", body, {
+        "Authorization": "Bearer " + mp_token(), "X-Idempotency-Key": "pref-" + p["id"]})
+    url = data.get("init_point") if isinstance(data, dict) else None   # nunca sandbox_init_point
+    if status >= 300 or not url:
+        log.error("mercadopago preferences -> %s %s", status, data)
+        raise ApiError("payment_provider_error", 502)
+    return url
+
+
+def mp_confirm(payment_id):
+    """Consulta o pagamento no Mercado Pago com o nosso token e credita se aprovado."""
+    payment_id = str(payment_id or "")
+    if not payment_id.isdigit():
+        raise ApiError("missing_fields")
+    status, pay = http_json("GET", MP_API + "/v1/payments/" + payment_id, None,
+                            {"Authorization": "Bearer " + mp_token()})
+    if status == 404:
+        raise ApiError("not_found", 404)
+    if status >= 300 or not isinstance(pay, dict):
+        log.warning("mercadopago payment %s -> %s %s", payment_id, status, pay)
+        raise ApiError("check_failed", 502)
+    order = str(pay.get("external_reference") or "")
+    get_payment(order)  # precisa ser um pedido nosso
+    if pay.get("status") != "approved":
+        return {"ok": False, "error": "not_paid", "status": pay.get("status")}
+    if pay.get("currency_id") != "BRL":
+        return {"ok": False, "error": "amount_mismatch"}
+    cents = int(round(float(pay.get("transaction_amount") or 0) * 100))
+    res = sb("POST", "/rest/v1/rpc/payment_confirm", {
+        "p_id": order, "p_transaction": "mp:" + payment_id, "p_paid_cents": cents})
+    log.info("mercadopago pagamento %s pedido=%s -> %s", payment_id, order, res)
+    return res
+
+
+def mp_signature_ok(headers, data_id):
+    """Valida x-signature quando o admin configurou a assinatura secreta do webhook."""
+    secret = (get_settings().get("mp_webhook_secret") or "").strip()
+    if not secret:
+        return True   # sem segredo: a seguranca vem da consulta ao pagamento com o nosso token
+    parts = dict(x.split("=", 1) for x in (headers.get("x-signature") or "").replace(" ", "").split(",") if "=" in x)
+    ts, v1 = parts.get("ts"), parts.get("v1")
+    if not ts or not v1:
+        return False
+    manifest = ""
+    if data_id:
+        manifest += "id:%s;" % (data_id.lower() if not data_id.isdigit() else data_id)
+    if headers.get("x-request-id"):
+        manifest += "request-id:%s;" % headers.get("x-request-id")
+    manifest += "ts:%s;" % ts
+    expected = hmac.new(secret.encode(), manifest.encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, v1)
 
 
 def verify_and_confirm(order_nsu, transaction_nsu, slug):
@@ -184,7 +277,7 @@ class Handler(SimpleHTTPRequestHandler):
         return data
 
     def do_GET(self):
-        if self.path == "/api/health":
+        if urlsplit(self.path).path == "/api/health":
             return self.send_json(200, {"ok": True, "configured": bool(SB_KEY)})
         if self.path.startswith("/api/"):
             return self.send_json(404, {"ok": False, "error": "not_found"})
@@ -197,16 +290,49 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(404)
         return super().do_HEAD()
 
-    def do_POST(self):
+    def read_json_optional(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0:
+            return {}
+        if n > MAX_BODY:
+            raise ApiError("invalid_body")
         try:
-            if self.path == "/api/checkout":
+            data = json.loads(self.rfile.read(n))
+        except ValueError:
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def do_POST(self):
+        path = urlsplit(self.path).path
+        try:
+            if path == "/api/checkout":
                 d = self.read_json()
-                return self.send_json(200, {"ok": True, "url": create_checkout(str(d.get("id", "")))})
-            if self.path == "/api/confirm":  # volta do checkout (redirect_url)
+                url = create_checkout(str(d.get("id", "")), str(d.get("provider") or "infinitepay"))
+                return self.send_json(200, {"ok": True, "url": url})
+            if path == "/api/confirm":  # volta do checkout
                 d = self.read_json()
+                if d.get("provider") == "mercadopago":
+                    return self.send_json(200, mp_confirm(d.get("payment_id")))
                 res = verify_and_confirm(d.get("order_nsu"), d.get("transaction_nsu"), d.get("slug"))
                 return self.send_json(200, res)
-            if self.path == "/api/webhook/infinitepay":
+            if path == "/api/webhook/mercadopago":
+                q = parse_qs(urlsplit(self.path).query)
+                d = self.read_json_optional()
+                kind = (q.get("type") or q.get("topic") or [d.get("type") or d.get("topic") or ""])[0]
+                data_id = str((q.get("data.id") or [((d.get("data") or {}).get("id")) or (q.get("id") or [""])[0]])[0] or "")
+                if kind != "payment" or not data_id:
+                    return self.send_json(200, {"ok": True, "ignored": kind or "empty"})
+                if not mp_signature_ok({k.lower(): v for k, v in self.headers.items()}, data_id):
+                    log.warning("webhook mercadopago com assinatura invalida id=%s", data_id)
+                    return self.send_json(401, {"ok": False, "error": "invalid_signature"})
+                try:
+                    res = mp_confirm(data_id)
+                except ApiError as e:
+                    if e.code in ("not_found", "invalid_order", "missing_fields"):
+                        return self.send_json(200, {"ok": False, "ignored": e.code})  # nao e nosso
+                    raise
+                return self.send_json(200, res)
+            if path == "/api/webhook/infinitepay":
                 d = self.read_json()
                 try:
                     res = verify_and_confirm(d.get("order_nsu"), d.get("transaction_nsu"), d.get("invoice_slug"))

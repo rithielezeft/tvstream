@@ -46,12 +46,19 @@ Depois, aponte `https://tv.zeferius.com.br` para `http://127.0.0.1:7878` no prox
 
 Atualizar: `git pull && bash deploy/install.sh` · Logs: `journalctl -u tvzeferius -f` · Teste: `curl localhost:7878/api/health`
 
-## Ativar a InfinitePay
+## Formas de pagamento (InfinitePay e/ou Mercado Pago)
 
-1. Admin → Configurações → **InfiniteTag da InfinitePay** (sem o `$`) e os preços.
-2. Pronto. Cada cobrança já envia o webhook `https://tv.zeferius.com.br/api/webhook/infinitepay`.
-   O servidor confere cada pagamento direto na InfinitePay (`payment_check`) antes de creditar, porque o webhook não tem assinatura.
-   Se o webhook falhar, a volta do cliente para o site também confirma.
+Admin → Configurações. Cada forma preenchida fica ativa; com as duas, o cliente escolhe o botão na hora de pagar.
+
+**InfinitePay:** preencha a InfiniteTag (sem o `$`). Cada cobrança já envia o webhook `https://tv.zeferius.com.br/api/webhook/infinitepay`, e o servidor confere o pagamento na InfinitePay antes de creditar.
+
+**Mercado Pago (Checkout Pro: Pix, cartão, boleto):**
+1. mercadopago.com.br/developers/panel/app → crie uma aplicação (produto **Checkout Pro**).
+2. Em **Credenciais de produção**, copie o **Access Token** (`APP_USR-…`) e cole no admin.
+3. Opcional, mais segurança: em **Webhooks** da aplicação, cadastre `https://tv.zeferius.com.br/api/webhook/mercadopago` (evento *Pagamentos*) e cole a **assinatura secreta** no admin.
+   Mesmo sem isso, cada cobrança já informa o webhook e o servidor confirma consultando o pagamento no Mercado Pago com o seu token.
+
+O token fica só no banco (somente o admin lê) e no servidor da Raspberry; nunca vai para o navegador do cliente.
 
 ## Primeiro admin
 

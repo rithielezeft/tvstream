@@ -56,8 +56,8 @@
                 <p class="muted small" id="renew-how"></p>
             </div>
             <div id="pay-box" class="hidden" style="margin-top:16px">
-                <button id="b-pay">Assinar 1 ano</button>
-                <span class="muted small" style="margin-left:10px">Pix ou cartão · libera a TV na hora</span>
+                <div style="margin-bottom:10px"><b id="pay-title">Assinar 1 ano</b> <span class="muted small" style="margin-left:6px">Pix ou cartão · libera a TV na hora</span></div>
+                <div id="pay-btns"></div>
                 <div id="pay-msg"></div>
             </div>
         </section>
@@ -137,7 +137,8 @@ async function refreshDevice() {
 
     var price = Number((window.SETTINGS || {}).annual_price || 0);
     $('#pay-box').classList.toggle('hidden', !(price > 0 && d.status !== 'blocked'));
-    $('#b-pay').textContent = (d.status === 'active' ? 'Renovar por mais 1 ano — ' : 'Assinar 1 ano — ') + money(price);
+    $('#pay-title').textContent = (d.status === 'active' ? 'Renovar por mais 1 ano — ' : 'Assinar 1 ano — ') + money(price);
+    renderPayButtons($('#pay-btns'), (window.SETTINGS || {}).providers, 'Pagar', payYear);
 
     var box = $('#pl-list');
     if (!d.playlists.length) {
@@ -208,13 +209,12 @@ $('#pl-list').addEventListener('click', async function (e) {
     catch (err) { alert(errMsg(err)); }
 });
 
-$('#b-pay').addEventListener('click', async function () {
-    var b = this; b.disabled = true;
+async function payYear(provider) {
     try {
         var r = await SB.call('web_payment_create', { p_mac: dev.mac, p_key: dev.key });
-        await goCheckout(r.id);
-    } catch (err) { flash($('#pay-msg'), errMsg(err)); b.disabled = false; }
-});
+        await goCheckout(r.id, provider);
+    } catch (err) { flash($('#pay-msg'), errMsg(err)); }
+}
 
 // Preenche MAC pela URL (?mac=...) e mantém a sessão da aba
 (async function init() {
