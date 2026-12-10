@@ -30,18 +30,18 @@
                 <label>E-mail</label><input id="s-email" type="email" required autocomplete="email">
                 <label>Senha (mín. 8 caracteres)</label><input id="s-pass" type="password" minlength="8" required autocomplete="new-password">
                 <div style="margin-top:18px"><button type="submit" style="width:100%">Criar conta</button></div>
-                <p class="small muted">Sua conta é liberada depois da aprovação do administrador.</p>
+                <p class="small muted">Cadastro gratuito e imediato: entre e já compre ZF para ativar as TVs dos seus clientes.</p>
             </form>
             <div id="auth-msg"></div>
         </div>
     </div>
 
-    <!-- AGUARDANDO APROVAÇÃO -->
+    <!-- CONTA SUSPENSA -->
     <div id="pending" class="center-box hidden">
         <div class="card">
-            <h2>Cadastro em análise</h2>
-            <p class="muted">Recebemos seu cadastro. Assim que o administrador aprovar, você poderá comprar ZF e
-               ativar TVs por aqui. Volte mais tarde ou fale com o suporte<span class="support"></span>.</p>
+            <h2>Conta suspensa</h2>
+            <p class="muted">Sua conta de revenda está suspensa no momento. Fale com o suporte no WhatsApp
+               <a href="https://wa.me/5532999103556">+55 32 99910-3556</a>.</p>
         </div>
     </div>
 
@@ -86,10 +86,13 @@
 
         <section class="card">
             <h2>Comprar ZF</h2>
-            <p class="muted">Valor por ZF: <b id="credit-price">a definir</b>. Pague com Pix ou cartão; os ZF entram no saldo assim que o pagamento é aprovado.</p>
-            <form id="f-buy" class="row" style="align-items:flex-end">
-                <div><label>Quantidade de ZF</label><input id="buy-qty" type="number" min="1" max="1000" value="10" required></div>
-                <div class="shrink"><div class="muted small" style="margin-bottom:8px">Total: <b id="buy-total">—</b></div><div id="buy-btns"></div></div>
+            <p class="muted">Escolha um pacote. 1 ZF = 1 ano de assinatura para 1 TV. Pague com Pix ou cartão; os ZF entram no saldo assim que o pagamento é aprovado.</p>
+            <form id="f-buy">
+                <div id="packages" class="packages"></div>
+                <div class="row" style="align-items:center;margin-top:14px">
+                    <div class="muted">Total: <b id="buy-total">—</b></div>
+                    <div class="shrink"><div id="buy-btns"></div></div>
+                </div>
             </form>
             <div id="buy-msg"></div>
         </section>
@@ -117,8 +120,7 @@ async function start() {
         var s = await SB.rpc('public_settings');
         if (s.support) { $$('.support').forEach(function (e) { e.textContent = ': ' + s.support; }); }
         window.SETTINGS = s;
-        if (Number(s.credit_price) > 0) { $('#credit-price').textContent = money(s.credit_price); }
-        updateBuyTotal();
+        renderPackages(s.packages || []);
         renderPayButtons($('#buy-btns'), s.providers, 'Pagar', buyZF);
     } catch (e) {}
     var paid = await confirmReturn();
@@ -130,7 +132,7 @@ async function start() {
         me = rows[0];
     } catch (e) { SB.signOut(); return show('auth'); }
     if (me && me.role === 'admin' && new URLSearchParams(location.search).get('painel') !== 'revenda') {
-        return location.replace('admin.html');
+        try { var home = await SB.rpc('admin_home'); if (home) { return location.replace(home); } } catch (e) {}
     }
     if (!me || me.role === 'pending') { return show('pending'); }
     show('panel');
@@ -205,15 +207,33 @@ $('#b-forgot').addEventListener('click', async function (e) {
 $('#b-logout').addEventListener('click', function (e) { e.preventDefault(); SB.signOut(); location.reload(); });
 
 // ---------- Ativação ----------
-function updateBuyTotal() {
-    var p = Number((window.SETTINGS || {}).credit_price || 0), q = Number($('#buy-qty').value || 0);
-    $('#buy-total').textContent = p > 0 && q > 0 ? money(p * q) : '—';
+var buyQty = 0;
+function renderPackages(pk) {
+    if (!pk.length) { $('#packages').innerHTML = '<p class="muted">Nenhum pacote disponível no momento.</p>'; $('#buy-btns').innerHTML = ''; return; }
+    var base = pk[0].price / pk[0].qty;
+    $('#packages').innerHTML = pk.map(function (p, i) {
+        var unit = p.price / p.qty, off = Math.round((1 - unit / base) * 100);
+        return '<label class="pkg' + (i === 0 ? ' on' : '') + '"><input type="radio" name="pkg" value="' + p.qty + '"' + (i === 0 ? ' checked' : '') + '>' +
+               '<b>' + p.qty + ' ZF</b><span class="pkg-price">' + money(p.price) + '</span>' +
+               '<span class="muted small">' + money(unit) + ' por ZF' + (off > 0 ? ' · <span class="pkg-off">-' + off + '%</span>' : '') + '</span></label>';
+    }).join('');
+    buyQty = pk[0].qty; updateBuyTotal();
+    $$('#packages input').forEach(function (r) {
+        r.addEventListener('change', function () {
+            buyQty = Number(r.value);
+            $$('#packages .pkg').forEach(function (l) { l.classList.toggle('on', l.contains(r)); });
+            updateBuyTotal();
+        });
+    });
 }
-$('#buy-qty').addEventListener('input', updateBuyTotal);
+function updateBuyTotal() {
+    var pk = ((window.SETTINGS || {}).packages || []).filter(function (p) { return p.qty === buyQty; })[0];
+    $('#buy-total').textContent = pk ? pk.qty + ' ZF por ' + money(pk.price) : '—';
+}
 $('#f-buy').addEventListener('submit', function (e) { e.preventDefault(); });
 async function buyZF(provider) {
-    var qty = Number($('#buy-qty').value);
-    if (!(qty >= 1 && qty <= 1000)) { return flash($('#buy-msg'), errMsg('invalid_qty')); }
+    var qty = buyQty;
+    if (!qty) { return flash($('#buy-msg'), errMsg('invalid_package')); }
     try {
         var r = await SB.call('reseller_payment_create', { p_qty: qty });
         await goCheckout(r.id, provider);

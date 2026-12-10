@@ -33,6 +33,10 @@ MP_API = os.environ.get("MERCADOPAGO_API", "https://api.mercadopago.com").rstrip
 _pub = urlsplit(PUBLIC_URL)
 # auto_return e webhook do Mercado Pago so funcionam com endereco publico em HTTPS
 PUBLIC_HTTPS = _pub.scheme == "https" and _pub.hostname not in ("localhost", "127.0.0.1", "0.0.0.0")
+# Endereco secreto do painel de admin (gerado na instalacao; /admin.html nao existe para fora)
+ADMIN_PATH = "/" + re.sub(r"[^a-z0-9-]", "", os.environ.get("ADMIN_PATH", "").lower()).strip("-")
+if ADMIN_PATH == "/":
+    ADMIN_PATH = ""
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 MAX_BODY = 64 * 1024
 
@@ -276,17 +280,31 @@ class Handler(SimpleHTTPRequestHandler):
             raise ApiError("invalid_body")
         return data
 
+    def route_static(self):
+        """Painel de admin so no endereco secreto; o arquivo admin.html nunca e servido direto."""
+        path = urlsplit(self.path).path
+        if path.lower().rstrip("/") in ("/admin.html", "/admin"):
+            return False
+        if ADMIN_PATH and path.rstrip("/") == ADMIN_PATH:
+            self.path = "/admin.html"
+        return True
+
     def do_GET(self):
         if urlsplit(self.path).path == "/api/health":
             return self.send_json(200, {"ok": True, "configured": bool(SB_KEY)})
         if self.path.startswith("/api/"):
             return self.send_json(404, {"ok": False, "error": "not_found"})
-        if "/." in self.path:  # nada de arquivos ocultos
+        if ADMIN_PATH and urlsplit(self.path).path == ADMIN_PATH + "/":   # sem barra no fim (links relativos)
+            self.send_response(301)
+            self.send_header("Location", ADMIN_PATH)
+            self.end_headers()
+            return
+        if "/." in self.path or not self.route_static():  # nada de arquivos ocultos nem admin.html direto
             return self.send_error(404)
         return super().do_GET()
 
     def do_HEAD(self):
-        if "/." in self.path or self.path.startswith("/api/"):
+        if "/." in self.path or self.path.startswith("/api/") or not self.route_static():
             return self.send_error(404)
         return super().do_HEAD()
 
@@ -356,6 +374,13 @@ def main():
         sys.exit("pasta site/ nao encontrada: " + SITE)
     if not SB_KEY:
         log.warning("SUPABASE_SERVICE_KEY vazio: o site funciona, mas a recarga de ZF fica desligada.")
+    if SB_KEY and ADMIN_PATH:
+        try:   # informa ao banco o endereco do painel (entregue so a quem e admin)
+            sb("PATCH", "/rest/v1/settings?id=eq.1", {"admin_path": ADMIN_PATH}, {"Prefer": "return=minimal"})
+        except Exception:
+            log.warning("nao consegui gravar o endereco do painel no banco; tento de novo no proximo inicio")
+    if not ADMIN_PATH:
+        log.warning("ADMIN_PATH vazio: o painel de admin fica indisponivel")
     httpd = ThreadingHTTPServer((os.environ.get("BIND", "0.0.0.0"), PORT), Handler)
     log.info("Zeferius TV na porta %d (site: %s)", PORT, SITE)
     httpd.serve_forever()

@@ -46,6 +46,11 @@ if [ -z "$KEY" ] && [ -t 0 ]; then
   echo "Ela fica so nesta Raspberry. Enter vazio = instalar sem recarga de ZF por enquanto."
   read -rsp "Chave: " KEY; echo
 fi
+ADMIN_PATH=""
+if [ -f "$ENV_FILE" ]; then ADMIN_PATH="$(sudo sed -n 's/^ADMIN_PATH=//p' "$ENV_FILE" | head -1)"; fi
+if [ -z "$ADMIN_PATH" ]; then   # endereco secreto do painel de admin, unico desta Raspberry
+  ADMIN_PATH="gestao-$(python3 -c 'import secrets,string; print("".join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(16)))')"
+fi
 TMP="$(mktemp)"
 cat > "$TMP" <<CFG
 PORT=$PORT
@@ -53,6 +58,7 @@ BIND=0.0.0.0
 SUPABASE_URL=https://weefutaeycaisplowyzt.supabase.co
 SUPABASE_SERVICE_KEY=$KEY
 PUBLIC_URL=https://tv.zeferius.com.br
+ADMIN_PATH=$ADMIN_PATH
 CFG
 sudo install -m 600 -o root -g root "$TMP" "$ENV_FILE"
 rm -f "$TMP"
@@ -95,6 +101,8 @@ if curl -fsS "http://127.0.0.1:$PORT/api/health"; then
   say "Pronto"
   echo "Site:      http://127.0.0.1:$PORT/"
   echo "Logs:      journalctl -u $SERVICE -f"
+  echo "Painel ADMIN (guarde, nao divulgue): https://tv.zeferius.com.br/$ADMIN_PATH"
+  echo "  (para ver de novo: sudo grep ADMIN_PATH $ENV_FILE)"
   echo "Dominio:   aponte tv.zeferius.com.br (HTTPS) para http://127.0.0.1:$PORT no seu proxy/tunel atual."
   echo "Webhook:   https://tv.zeferius.com.br/api/webhook/infinitepay (ja enviado automaticamente em cada cobranca)."
 else

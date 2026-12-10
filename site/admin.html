@@ -3,13 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
+<meta name="robots" content="noindex, nofollow">
 <title>Admin — Zeferius TV</title>
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
 <header class="top"><div class="wrap">
-    <a class="brand" href="admin.html">Zeferius<span>TV</span> <span class="muted small" style="color:var(--muted)">admin</span></a>
+    <a class="brand" href="">Zeferius<span>TV</span> <span class="muted small" style="color:var(--muted)">admin</span></a>
     <nav><a href="index.html">Site</a><a href="revenda.html?painel=revenda">Painel de revenda</a><a href="#" id="b-logout" class="hidden">Sair</a></nav>
 </div></header>
 
@@ -92,7 +92,15 @@
                     <div class="row">
                         <div><label>Dias de teste grátis (novas TVs)</label><input id="s-trial" type="number" min="0" max="365" required></div>
                         <div><label>Preço da assinatura anual (R$)</label><input id="s-price" type="number" min="0" step="0.01" required></div>
-                        <div><label>Preço do ZF para revendas (R$)</label><input id="s-credit" type="number" min="0" step="0.01" required></div>
+                    </div>
+                    <h3 style="margin:22px 0 4px">Pacotes de ZF para revendas</h3>
+                    <p class="muted small" style="margin-top:0">Preço total de cada pacote em R$. Deixe 0 para não oferecer o pacote.</p>
+                    <div class="row" id="s-packages">
+                        <div><label>10 ZF</label><input data-qty="10" type="number" min="0" step="0.01"></div>
+                        <div><label>20 ZF</label><input data-qty="20" type="number" min="0" step="0.01"></div>
+                        <div><label>50 ZF</label><input data-qty="50" type="number" min="0" step="0.01"></div>
+                        <div><label>100 ZF</label><input data-qty="100" type="number" min="0" step="0.01"></div>
+                        <div><label>1000 ZF</label><input data-qty="1000" type="number" min="0" step="0.01"></div>
                     </div>
                     <label>InfiniteTag da InfinitePay (recebe os pagamentos de ZF e assinaturas)</label><input id="s-ip" placeholder="sua_infinitetag (sem o $)" maxlength="60">
                     <h3 style="margin:26px 0 4px">Mercado Pago</h3>
@@ -139,7 +147,7 @@ $$('.tabs button').forEach(function (b) {
 async function loadStats() {
     var s = await SB.call('admin_stats');
     var items = [['TVs registradas', s.devices], ['Em teste', s.trial], ['Assinaturas ativas', s.active], ['Expiradas', s.expired],
-                 ['Novas (7 dias)', s.new_7d], ['Bloqueadas', s.blocked], ['Revendas', s.resellers], ['Revendas pendentes', s.pending]];
+                 ['Novas (7 dias)', s.new_7d], ['Bloqueadas', s.blocked], ['Revendas', s.resellers], ['Revendas suspensas', s.pending]];
     $('#stats').innerHTML = items.map(function (i) { return '<div class="stat"><div class="l">' + i[0] + '</div><div class="n">' + i[1] + '</div></div>'; }).join('');
 }
 
@@ -205,11 +213,11 @@ $('#d-q').addEventListener('keydown', function (e) { if (e.key === 'Enter') { lo
 // ---------- Revendas ----------
 async function loadResellers() {
     profiles = await SB.select('profiles', 'select=id,email,name,phone,role,credits,created_at&order=created_at.desc');
-    var roles = { pending: ['Pendente', 'b-pending'], reseller: ['Revenda', 'b-reseller'], admin: ['Admin', 'b-admin'] };
+    var roles = { pending: ['Suspensa', 'b-pending'], reseller: ['Revenda', 'b-reseller'], admin: ['Admin', 'b-admin'] };
     $('#resellers').innerHTML = profiles.map(function (p) {
         var r = roles[p.role];
         var acts = '';
-        if (p.role === 'pending') { acts += '<button class="small ok" data-act="approve" data-id="' + p.id + '">Aprovar</button> '; }
+        if (p.role === 'pending') { acts += '<button class="small ok" data-act="approve" data-id="' + p.id + '">Reativar</button> '; }
         if (p.role === 'reseller' || p.role === 'admin') {
             acts += '<button class="small ok" data-act="credits" data-id="' + p.id + '">ZF ±</button> ';
         }
@@ -228,7 +236,7 @@ $('#resellers').addEventListener('click', async function (e) {
         if (act === 'approve') {
             await SB.update('profiles', 'id=eq.' + id, { role: 'reseller' });
         } else if (act === 'suspend') {
-            if (!confirm('Suspender ' + p.email + '? Ele não poderá ativar TVs até ser aprovado de novo.')) { return; }
+            if (!confirm('Suspender ' + p.email + '? Ele não poderá ativar TVs até ser reativado.')) { return; }
             await SB.update('profiles', 'id=eq.' + id, { role: 'pending' });
         } else if (act === 'credits') {
             var v = prompt('Quantos ZF adicionar para ' + p.email + '? (use negativo para remover)', '10');
@@ -266,7 +274,9 @@ async function loadLedger() {
 // ---------- Configurações ----------
 async function loadSettings() {
     var s = (await SB.select('settings', 'select=*&id=eq.1'))[0];
-    $('#s-trial').value = s.trial_days; $('#s-price').value = s.annual_price; $('#s-credit').value = s.credit_price;
+    $('#s-trial').value = s.trial_days; $('#s-price').value = s.annual_price;
+    var pk = {}; (s.zf_packages || []).forEach(function (p) { pk[p.qty] = p.price; });
+    $$('#s-packages input').forEach(function (i) { i.value = pk[i.dataset.qty] || 0; });
     $('#s-site').value = s.site_url; $('#s-support').value = s.support_contact; $('#s-ip').value = s.infinitepay_handle || '';
     $('#s-mp-token').value = ''; $('#s-mp-secret').value = ''; $('#s-mp-off').checked = false;
     $('#mp-state').innerHTML = s.mp_access_token ? '<span class="badge b-active">ativo · …' + esc(String(s.mp_access_token).slice(-4)) + '</span>' : '<span class="badge">desativado</span>';
@@ -285,7 +295,8 @@ $('#f-settings').addEventListener('submit', async function (e) {
             if (sec) { mp.mp_webhook_secret = sec; }
         }
         await SB.update('settings', 'id=eq.1', Object.assign(mp, {
-            trial_days: Number($('#s-trial').value), annual_price: Number($('#s-price').value), credit_price: Number($('#s-credit').value),
+            trial_days: Number($('#s-trial').value), annual_price: Number($('#s-price').value),
+            zf_packages: $$('#s-packages input').map(function (i) { return { qty: Number(i.dataset.qty), price: Math.max(0, Number(i.value) || 0) }; }),
             site_url: $('#s-site').value.trim(), support_contact: $('#s-support').value.trim(), infinitepay_handle: $('#s-ip').value.trim().replace(/^\$/, ''), updated_at: new Date().toISOString()
         }));
         flash($('#s-msg'), 'Configurações salvas.', true);

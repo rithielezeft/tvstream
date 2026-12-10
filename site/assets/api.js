@@ -132,6 +132,7 @@ var ERRORS = {
     check_failed: 'Não foi possível confirmar o pagamento agora. Se pagou, ele será confirmado em instantes.',
     already_paid: 'Este pedido já foi pago.',
     invalid_provider: 'Forma de pagamento inválida.',
+    invalid_package: 'Escolha um dos pacotes disponíveis.',
     amount_mismatch: 'O valor pago não confere com o pedido. Fale com o suporte.',
     'Invalid login credentials': 'E-mail ou senha incorretos.',
     'Email not confirmed': 'Confirme seu e-mail pelo link que enviamos antes de entrar.',
@@ -191,7 +192,7 @@ async function confirmReturn() {
     history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : ''));
     return res;
 }
-function money(v) { return 'R$ ' + Number(v).toFixed(2).replace('.', ','); }
+function money(v) { return 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 
 function errMsg(e) { var k = (e && e.message) || e; return ERRORS[k] || k || 'Erro inesperado.'; }
 function flash(el, msg, ok) {

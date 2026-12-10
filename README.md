@@ -5,7 +5,7 @@ Player para TV Samsung (Tizen) + site tv.zeferius.com.br + recarga de ZF com Inf
 | Pasta | O que é |
 |---|---|
 | `tv/` | App Samsung Tizen (.wgt). Suporte WhatsApp em `tv/js/config.js`. |
-| `site/` | Site do cliente (`index.html`), revenda (`revenda.html`) e admin (`admin.html`). |
+| `site/` | Site do cliente (`index.html`), revenda (`revenda.html`) e painel de admin (servido só num endereço secreto). |
 | `server/server.py` | Servidor da Raspberry: entrega o site e faz a recarga de ZF/assinatura com InfinitePay. Só Python 3, nada para instalar. |
 | `deploy/install.sh` | Instala tudo na Raspberry como o serviço `tvzeferius` na porta 7878, sem mexer em outros serviços. |
 | `store/` | Imagens para o Seller Office (logo e fundo 1920×1080, ícone 512×423, 4 prints 1920×1080). |
@@ -24,10 +24,11 @@ Backend: Supabase, projeto **apptv** (`weefutaeycaisplowyzt`).
 ## ZF (moeda virtual)
 
 - **1 ZF = 1 ano** de assinatura para 1 TV.
-- **Revenda** compra ZF em `revenda.html` (Pix ou cartão pela InfinitePay). Os ZF entram no saldo quando o pagamento é aprovado.
+- **Revenda** se cadastra sozinha em `revenda.html` (sem aprovação) e compra **pacotes de 10, 20, 50, 100 ou 1000 ZF**. Os ZF entram no saldo quando o pagamento é aprovado.
 - **Cliente final** pode assinar 1 ano direto em `index.html` (compra 1 ZF e ele é gasto na hora na própria TV).
 - **Admin** dá ZF sem custo em Admin → Revendas → **ZF ±** (vale também para a própria conta de admin). Ativar TV como admin não gasta ZF.
-- Preços: Admin → Configurações (preço da assinatura anual para o cliente e preço do ZF para revendas).
+- Preços: Admin → Configurações (assinatura anual do cliente e o preço de cada pacote de ZF; preço 0 esconde o pacote).
+- Admin pode **suspender** uma revenda (e reativar depois) em Admin → Revendas.
 
 ## Instalar na Raspberry
 
@@ -59,6 +60,13 @@ Admin → Configurações. Cada forma preenchida fica ativa; com as duas, o clie
    Mesmo sem isso, cada cobrança já informa o webhook e o servidor confirma consultando o pagamento no Mercado Pago com o seu token.
 
 O token fica só no banco (somente o admin lê) e no servidor da Raspberry; nunca vai para o navegador do cliente.
+
+## Painel de admin (endereço secreto)
+
+O painel não fica em `/admin.html` (esse endereço dá 404). Na instalação, cada Raspberry gera um endereço aleatório, por exemplo `https://tv.zeferius.com.br/gestao-k3j9x...`, mostrado no fim do instalador.
+Para ver de novo: `sudo grep ADMIN_PATH /etc/tvzeferius.env`.
+Quem é admin e entra por `revenda.html` é levado para lá automaticamente (o endereço só é entregue pelo banco a contas admin).
+O nome secreto é uma camada a mais: a proteção real é o login + as permissões do banco, que bloqueiam qualquer ação de admin para quem não é admin.
 
 ## Primeiro admin
 
